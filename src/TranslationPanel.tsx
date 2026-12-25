@@ -117,7 +117,7 @@ function Review({plan,back,send}:{plan:Plan;back:()=>void;send:()=>void}){
       {data.tone && <div><small>口吻</small>{data.tone}</div>}
       {data.terms?.map(t=><div key={t.zh}><small>术语</small>{t.zh} → {t.ja}{t.variants.length?'（'+t.variants.join('、')+'）':''}</div>)}
     </div>
-    <details><summary>查看实际请求正文</summary><pre>{JSON.stringify(item.body,null,2)}</pre></details>
+    <details><summary>{pages&&!v.configured?'查看预览正文':'查看实际请求正文'}</summary><pre>{JSON.stringify(item.body,null,2)}</pre></details>
     {v.configured && <div className="notice"><AlertCircle/><div>
       {snapshot.sample?'当前使用自编示例。':''}将向上述服务发送 {count} 次请求，可能产生费用。不会发送视频、音频、文件名或现有日译。
       {mode!=='fill'?'结果仅供比较，由你决定是否采用。':'只填入空译，保留已锁定的句子。'}

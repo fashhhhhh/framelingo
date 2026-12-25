@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, AudioLines, BookOpen, ChevronDown, ChevronRight, CircleHelp, Clapperboard, Languages, Play, RefreshCw, ShieldCheck, SpellCheck, Upload } from 'lucide-react'
+import { ArrowRight, AudioLines, BookOpen, ChevronDown, CircleHelp, Clapperboard, Languages, Play, RefreshCw, ShieldCheck, SpellCheck, Upload } from 'lucide-react'
+import { KeySettings } from './web/KeySettings'
+import type { Service } from './translation'
 import { asset, pages } from './runtime'
 import { message, request, sample, type Project } from './model'
 import { ProjectList, useCatalog } from './ProjectList'
@@ -8,10 +10,10 @@ import { ImportDialog } from './ImportDialog'
 import { Modal } from './Modal'
 
 const steps = [
-  {icon:AudioLines, title:'导入素材', hint:'本机转写或读取字幕', body:'选一个有普通话人声的 MP4，点击「开始本地转写」。如果已有中文 SRT，单独导入或和视频一起拖入即可沿用时间码。', tip:'进入校对后，先回听原声，点「修改原文」纠正识别错误。'},
-  {icon:Languages, title:'AI 翻译', hint:'按语境和术语翻译', body:pages?'点击「AI 翻译」，可填入自己的 DeepSeek API Key，仅本页有效。设置口吻与术语后预览要发送的文本。也可直接手填日语。':'打开「AI 翻译」，在「口吻与术语」里设置敬体或常体，约定人名和专有名词。选好翻译范围后，先预览要发送的文本。', tip:'确认发送后才会调用模型，在线服务可能收费。也可以直接在日语框里手填。'},
-  {icon:SpellCheck, title:'双语校对', hint:'核对数字、术语和时间', body:'点时间码定位原片，筛选「有疑点」逐句查看原因。点击日语直接修改，译文会自动锁定，批量翻译会跳过锁定的句子。', tip:'点击「调整断句」可拆分或合并，选择「联合重译」可同时查看相邻两句。按 Ctrl + Enter 确认并继续。'},
-  {icon:Clapperboard, title:'导出成片', hint:'字幕视频或独立字幕', body:'补全译文后点「导出」，选择日语单语或中日双语。MP4 将字幕压入画面并保留原声，SRT 可导入其他剪辑工具。', tip:'导出视频需要关联原片。项目只在本机保存字幕和编辑记录，重新打开时可再次选择原片。'},
+  {icon:AudioLines, title:'导入素材', body:'选一个有普通话人声的 MP4，点击「开始本地转写」。如果已有中文 SRT，单独导入或和视频一起拖入即可沿用时间码。', tip:'进入校对后，先回听原声，点「修改原文」纠正识别错误。'},
+  {icon:Languages, title:'AI 翻译', body:pages?'在「模型状态」或「AI 翻译」中选择服务商，核对模型和接口，填入对应的 API Key 并点击「本次启用」。在校对台设置口吻与术语后，预览要发送的文本。':'打开「AI 翻译」，在「口吻与术语」里设置敬体或常体，约定人名和专有名词。选好翻译范围后，先预览要发送的文本。', tip:'确认发送后才会调用模型，在线服务可能收费。也可以直接在日语框里手填。'},
+  {icon:SpellCheck, title:'双语校对', body:'点时间码定位原片，筛选「有疑点」逐句查看原因。点击日语直接修改，译文会自动锁定，批量翻译会跳过锁定的句子。', tip:'点击「调整断句」可拆分或合并，选择「联合重译」可同时查看相邻两句。按 Ctrl + Enter 确认并继续。'},
+  {icon:Clapperboard, title:'导出成片', body:'补全译文后点「导出」，选择日语单语或中日双语。MP4 将字幕压入画面并保留原声，SRT 可导入其他剪辑工具。', tip:'导出视频需要关联原片。项目只在本机保存字幕和编辑记录，重新打开时可再次选择原片。'},
 ]
 
 export function Guide({start,close,begin}:{start:number; close:()=>void; begin?:()=>void}) {
@@ -32,30 +34,31 @@ export function Guide({start,close,begin}:{start:number; close:()=>void; begin?:
 function ModelStatus(){
   const [open,setOpen]=useState(false)
   const [refresh,check]=useState(0)
-  const [state,setState]=useState<{speech:boolean; translation:boolean}>()
+  const [state,setState]=useState<{speech:boolean; translation:Service}>()
   const [error,setError]=useState('')
   useEffect(()=>{
     let active=true
     setState(undefined)
     setError('')
     Promise.all(['asr/status','translation/status'].map(path=>request(path).then(r=>r.json())))
-      .then(([a,b])=>{if(active)setState({speech:a.ready,translation:b.configured})})
+      .then(([a,b])=>{if(active)setState({speech:a.ready,translation:b})})
       .catch(e=>{if(active)setError(message(e))})
     return ()=>{active=false}
   },[refresh])
   return <>
     <button className="models" onClick={()=>{check(v=>v+1);setOpen(true)}}>
-      <i className={error?'bad':!state?'':state.speech&&state.translation?'good':'partial'}/>模型状态<ChevronDown/>
+      <i className={error?'bad':!state?'':state.speech&&state.translation.configured?'good':'partial'}/>模型状态<ChevronDown/>
     </button>
     {open && <Modal title="模型状态" close={()=>setOpen(false)}>
       {error?<p role="alert">{error}</p>:!state?<p>正在检查本机配置…</p>:<>
-        <div className="model-line"><AudioLines/>中文转写<strong>{state.speech?'本机就绪':'尚未就绪'}</strong></div>
+        <div className="model-line"><AudioLines/>中文转写<strong>{pages?'浏览器内处理':state.speech?'本机就绪':'尚未就绪'}</strong></div>
         <p>{pages?'首次使用会加载约 65 MB 识别组件和模型，音视频在当前浏览器内处理。也可直接导入 SRT。':state.speech?'可在本机识别普通话视频，无需密钥。':'双击项目目录中的「安装本地转写.cmd」准备依赖和模型。已有中文 SRT 可直接导入。'}</p>
-        <div className="model-line"><Languages/>AI 翻译<strong>{state.translation?'已配置':'尚未配置'}</strong></div>
-        <p>{pages?'在工作台的「AI 翻译」中使用自己的 DeepSeek 密钥，可随时清除。刷新后需重新填写。':state.translation?'已读取翻译配置。此处不测试连通性，也不会产生模型费用。':'双击项目目录中的「配置翻译.cmd」填写模型信息。也可手动翻译和体验示例。'}</p>
+        <div className="model-line"><Languages/>AI 翻译<strong>{state.translation.configured?'已配置':'尚未配置'}</strong></div>
+        {pages?<KeySettings service={state.translation} refresh={()=>check(v=>v+1)}/>:
+          <p>{state.translation.configured?'已读取翻译配置。此处不测试连通性，也不会产生模型费用。':'双击项目目录中的「配置翻译.cmd」填写模型信息。也可手动翻译和体验示例。'}</p>}
       </>}
-      <div className="actions end"><button className="outline" onClick={()=>check(v=>v+1)}><RefreshCw/>重新检查</button>
-        <button className="primary" onClick={()=>setOpen(false)}>完成</button></div>
+      <div className="actions end">{!pages&&<button className="outline" onClick={()=>check(v=>v+1)}><RefreshCw/>重新检查</button>}
+        {(!pages||state?.translation.configured)&&<button className="primary" onClick={()=>setOpen(false)}>完成</button>}</div>
     </Modal>}
   </>
 }
@@ -121,11 +124,6 @@ export function Home({open,warning}:Props){
           </div>
           <small>也可直接拖入 MP4 视频或中文 SRT 字幕</small>
         </div>
-      </section>
-      <section className="workflow" aria-label="了解制作流程">
-        {steps.map(({icon:Icon,title,hint},i)=><button key={title} onClick={()=>setGuide(i)}>
-          <span><Icon/></span><span><b>{title}</b><small>{hint}</small></span>
-          {i<steps.length-1&&<ChevronRight/>}</button>)}
       </section>
       <ProjectList catalog={catalog} select={select} warning={warning} loading={loading} practice={
           <div className="first-try">

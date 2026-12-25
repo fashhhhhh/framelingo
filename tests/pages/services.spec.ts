@@ -1,0 +1,114 @@
+import {test,expect,type Page} from '@playwright/test'
+
+const button=(p:Page,name:string)=>p.getByRole('button',{name,exact:true})
+const secret='synthetic-key-for-service-tests'
+const input=(page:Page)=>page.getByLabel(/API Key$/)
+const service=(page:Page)=>page.getByLabel('翻译服务',{exact:true})
+
+test.beforeEach(async({page})=>{
+  await page.goto('./')
+  await expect(button(page,'体验示例')).toBeVisible()
+})
+
+test('home goes straight to projects and keeps the workflow in the guide',async({page})=>{
+  await expect(page.locator('.hero + .project-manager')).toBeVisible()
+  await expect(page.locator('.workflow')).toHaveCount(0)
+  await expect(button(page,'AI 翻译')).toHaveCount(0)
+  await button(page,'使用指南').click()
+  await expect(page.locator('.guide-tabs button')).toHaveText(['导入素材','AI 翻译','双语校对','导出成片'])
+  await button(page,'AI 翻译').click()
+  await expect(page.locator('.guide-copy')).toContainText('选择服务商')
+})
+
+for (const [id,model,endpoint] of [
+  ['qwen','qwen-plus','https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'],
+  ['kimi','kimi-k3.1-pro','https://api.moonshot.cn/v1/chat/completions'],
+  ['custom','custom/test-v2','https://translate.example/v1/chat/completions'],
+]){
+  test(id+' uses only its approved endpoint and model and never sends a preset-specific option',async({page})=>{
+    const requests:string[]=[]
+    await page.route('**/chat/completions',async route=>{
+      const r=route.request()
+      requests.push(r.url())
+      expect(r.headers().authorization).toBe('Bearer '+secret)
+      expect(Object.keys(r.postDataJSON()).sort()).toEqual(['messages','model'])
+      expect(r.postDataJSON().model).toBe(model)
+      await route.fulfill({json:{choices:[{finish_reason:'stop',message:{content:JSON.stringify({id:6,ja:'候補です。'})}}]}})
+    })
+    await button(page,'模型状态').click()
+    await input(page).fill('draft-for-first-provider')
+    await service(page).selectOption(id)
+    await expect(input(page)).toHaveValue('')
+    if(id==='custom'){
+      await page.getByLabel('接口地址',{exact:true}).fill(endpoint+'/')
+      await page.getByLabel('模型 ID').fill(model)
+    }
+    await expect(page.getByLabel('模型 ID')).toHaveValue(model)
+    await input(page).fill(secret)
+    await button(page,'本次启用').click()
+    await expect(page.locator('.current-service')).toContainText(endpoint)
+    await button(page,'完成').click()
+    await button(page,'体验示例').click()
+    await button(page,'单句重译').click()
+    await button(page,'预览发送内容').click()
+    await expect(page.locator('.current-service')).toContainText(model)
+    await expect(page.locator('.current-service')).toContainText(endpoint)
+    await expect(page.locator('dialog')).not.toContainText(secret)
+    expect(requests).toEqual([])
+    await button(page,'确认发送 1 句').click()
+    await expect(page.locator('.choice.new')).toContainText('候補です。')
+    await button(page,'采用并锁定').click()
+    await expect(page.locator('.save.saved')).toBeVisible()
+    expect(requests).toEqual([endpoint])
+    await button(page,'调用记录 1').click()
+    await expect(page.locator('.attempts')).toContainText(new URL(endpoint).hostname)
+    await expect(page.locator('.attempts')).toContainText(model)
+    expect(JSON.stringify(await page.context().storageState({indexedDB:true}))).not.toContain(secret)
+    await button(page,'关闭').click()
+    await button(page,'AI 翻译').click()
+    await button(page,'清除密钥').click()
+    await expect(input(page)).toHaveValue('')
+    await button(page,'预览发送内容').click()
+    await expect(button(page,'确认发送 1 句')).toBeDisabled()
+  })
+}
+
+test('a connection error is explained directly instead of resending the whole batch',async({page})=>{
+  let calls=0
+  await page.route('**/chat/completions',async route=>{calls++;await route.abort('failed')})
+  await button(page,'导入视频 / 字幕').click()
+  await page.getByLabel('选择中文 SRT').setInputFiles('examples/中文练习.srt')
+  await button(page,'进入校对').click()
+  await button(page,'AI 翻译').click()
+  await service(page).selectOption('qwen')
+  await input(page).fill(secret)
+  await button(page,'本次启用').click()
+  await expect(button(page,'清除密钥')).toBeVisible()
+  await button(page,'预览发送内容').click()
+  await button(page,'确认发送 6 句').click()
+  await expect(page.locator('.job-bar')).toContainText('跨域设置')
+  expect(calls).toBe(1)
+  await expect(page.locator('.translation textarea')).toHaveValue('')
+})
+
+test('custom endpoint rejects insecure or ambiguous addresses, always clears secrets after an address change',async({page})=>{
+  await page.setViewportSize({width:360,height:800})
+  await button(page,'模型状态').click()
+  await service(page).selectOption('custom')
+  await page.getByLabel('模型 ID').fill('sample-v1')
+  for(const invalid of ['http://example.com/v1','https://user@example.com/v1','https://example.com/?api_key=test','https://example.com/v1#x']){
+    await page.getByLabel('接口地址',{exact:true}).fill(invalid)
+    await expect(input(page)).toHaveValue('')
+    await input(page).fill(secret)
+    await button(page,'本次启用').click()
+    await expect(page.getByRole('alert')).toContainText('HTTPS')
+  }
+  await page.getByLabel('接口地址',{exact:true}).fill('https://my-service.example/v1/')
+  await input(page).fill(secret)
+  await button(page,'本次启用').click()
+  await expect(page.locator('.current-service')).toContainText('https://my-service.example/v1/chat/completions')
+  expect(await page.locator('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+  await page.reload()
+  await button(page,'模型状态').click()
+  await expect(input(page)).toHaveValue('')
+})

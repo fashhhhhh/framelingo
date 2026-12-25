@@ -54,7 +54,7 @@ async def local_only(request: Request, call_next):
 
 @app.get("/api/health")
 def health():
-    return {"app": "FrameLingo", "schema": 1, "version": "0.4.0"}
+    return {"app": "FrameLingo", "schema": 1, "version": "0.4.1"}
 
 
 @app.post("/api/import")

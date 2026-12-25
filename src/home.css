@@ -39,18 +39,9 @@
 .start-actions .outline:hover{background:white;border-color:#7ca7a0}
 .start-actions .outline svg{height:16px;fill:currentColor}
 .start-actions .primary{box-shadow:0 3px 6px #19574c19}
-.workflow,.recent-list,.first-try{border:1px solid var(--line);border-radius:16px;background:white;box-shadow:0 2px 6px #1f393504}
-.workflow{display:grid;grid-template-columns:repeat(4,1fr);margin-top:18px;padding:12px 10px}
-.workflow button{position:relative;justify-content:flex-start;gap:15px;text-align:left;padding:15px 8%;border-radius:12px}
-.workflow button:hover{background:#f6f9f9}
-.workflow button span:first-child{display:grid;place-content:center;color:#127967;background:#e4f5ef;border-radius:13px;width:46px;height:46px;flex-shrink:0}
-.workflow button:nth-child(2) span:first-child{color:#506eae;background:#eaf1fe}
-.workflow button:nth-child(3) span:first-child{color:#8662ab;background:#f3edfc}
-.workflow button:nth-child(4) span:first-child{color:#bf6e30;background:#fff1df}
-.workflow span svg{width:24px;height:24px}
-.workflow button>svg{position:absolute;right:1%;color:#b2c1c2;width:16px}
-.workflow b,.recent-name b,.first-try b{font-size:16px;font-weight:600}
-.workflow small,.recent-name small,.first-try small{display:block;margin-top:3px;font-weight:400}
+.recent-list,.first-try{border:1px solid var(--line);border-radius:16px;background:white;box-shadow:0 2px 6px #1f393504}
+.recent-name b,.first-try b{font-size:16px;font-weight:600}
+.recent-name small,.first-try small{display:block;margin-top:3px;font-weight:400}
 .local-hint,.no-results{color:var(--soft);gap:6px;font-size:13px}
 .local-hint svg{width:16px}
 .recent-list{overflow:hidden}
@@ -97,10 +88,6 @@
 .guide-copy svg{margin-top:2px}
 @media(max-width:1120px){
   .hub{--page:94%}
-  .workflow button{padding:10px 5%;gap:10px}
-  .workflow button span:first-child{width:38px;height:38px}
-  .workflow small{font-size:12px}
-  .workflow span svg{width:21px}
   .hero-copy{margin-left:3%}
   .scenery{left:39%}
   .scenery img{object-position:45% center}
@@ -117,9 +104,6 @@
   .start-actions button{padding:9px 13px;font-size:14px;min-height:39px}
   .scenery{left:42%}
   .scenery img{object-position:49% center}
-  .workflow{grid-template-columns:repeat(2,1fr);gap:4px;padding:7px;margin-top:14px}
-  .workflow button>svg{display:none}
-  .workflow button{padding:9px 8%;gap:15px}
   .first-try{gap:15px;padding:16px}
 }
 @media(max-width:740px){
@@ -145,11 +129,6 @@
   .hero-captions{gap:2px;bottom:6%;transform:none}
   .hero-captions span,.hero-captions span[lang]{padding:1px 8px;font-size:12px}
   .hero-captions span[lang]{font-size:14px}
-  .workflow button{padding:7px 4%;gap:7px}
-  .workflow b{font-size:14px}
-  .workflow button span:first-child{width:32px;height:34px;border-radius:9px}
-  .workflow span svg{width:19px}
-  .workflow small{white-space:normal;font-size:11px;margin-top:1px}
   .recent-labels{display:none}
   .recent-name{grid-row:1/3}
   .recent-name{gap:10px}
@@ -174,9 +153,6 @@
 }
 @media(max-width:370px){
   .hub{--page:calc(100% - 20px)}
-  .workflow button{white-space:normal;gap:5px}
-  .workflow button span:first-child{width:27px;height:29px}
-  .workflow small{font-size:10px}
   .hero-copy p{font-size:12px}
   .start-actions button{padding-inline:9px}
   .thumb{display:none}

@@ -4,7 +4,7 @@ const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true})
 const srt='1\n00:00:00,100 --> 00:00:03,000\n海边的列车。\n'
 const saved=(page:Page)=>expect(page.locator('.save.saved')).toBeVisible()
 
-test('home is read-only, explains output, models and the four stages', async({page})=>{
+test('home keeps all four stages inside the guide', async({page})=>{
   const unexpected:string[]=[]
   page.on('request',r=>{
     if(r.method()!=='GET'||!r.url().startsWith('http://127.0.0.1:18765/'))unexpected.push(r.url())
@@ -21,7 +21,11 @@ test('home is read-only, explains output, models and the four stages', async({pa
   await button(page,'模型状态').click()
   await expect(page.getByRole('dialog')).toContainText('尚未配置')
   await button(page,'关闭').click()
-  await page.locator('.workflow button').nth(1).click()
+  await expect(page.locator('.workflow')).toHaveCount(0)
+  await expect(button(page,'双语校对')).toHaveCount(0)
+  await button(page,'使用指南').click()
+  await expect(page.locator('.guide-tabs button')).toHaveCount(4)
+  await button(page,'AI 翻译').click()
   await expect(page.locator('.guide-copy')).toContainText('在线服务可能收费')
   await button(page,'下一步').click()
   await button(page,'下一步').click()

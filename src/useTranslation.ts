@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { id, request, type Project } from './model'
-import { applicable, jsonBody, setAttempt, writeTranslation,
+import { applicable, why, jsonBody, setAttempt, writeTranslation,
   type Answer, type Attempt, type Item, type Plan } from './translation'
 
 type Bus = {current:{current:Project}; update:(p:Project)=>void; save:()=>Promise<boolean>}
@@ -73,7 +73,7 @@ export function useTranslation({current,update,save}:Bus, toast:(msg:string)=>vo
     setSummary(null)
     const total=preview.items.length
     let complete=0, success=0, failed=0, stale=0
-    let blocked=''
+    let blocked='',firstFailure=''
     try {
       for(const item of preview.items) {
         if(job.stop || current.current.id!==plan.snapshot.id)break
@@ -114,9 +114,10 @@ export function useTranslation({current,update,save}:Bus, toast:(msg:string)=>vo
           update(setAttempt(value,{...record,state:'stale',reason:'stale'})); stale++
         } else if(blocked || result.failure || !result.ja || (item.partnerId && !result.partnerJa) || result.cueId!==item.cueId || result.number!==item.number) {
           const reason=blocked || result.failure || 'format'
+          firstFailure ||= reason
           update(setAttempt(value,{...record,state:'failed',reason}))
           failed++
-          if(['invalid','limit','auth','network','balance','model'].includes(reason))blocked=reason
+          if(['invalid','limit','auth','network','browser','balance','model'].includes(reason))blocked=reason
         } else if(mode!=='fill') {
           const chosen:Attempt={...record,state:'candidate'}
           update(setAttempt(value,chosen))
@@ -135,7 +136,7 @@ export function useTranslation({current,update,save}:Bus, toast:(msg:string)=>vo
       setProgress(null)
       if(mode==='fill'||!success){
         const label=[job.stop?'已取消后续翻译':mode==='fill'?'已填入 '+success+' 句':'未替换现有译文',
-          failed ? failed+' 句失败或未发送':'',stale ? stale+' 句变更后已跳过':''].filter(Boolean).join(' · ')
+          failed ? failed+' 句失败或未发送':'',stale ? stale+' 句变更后已跳过':'',firstFailure?why(firstFailure):''].filter(Boolean).join(' · ')
         setSummary({project:plan.snapshot.id,label,failed:Boolean(failed || stale)})
       }
     }

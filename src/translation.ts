@@ -19,7 +19,7 @@ export type Attempt = Omit<Attribution,'stale'> & Usage & {
 }
 export type Service = {
   model:string; configured:boolean; local:boolean; endpoint:string; prompt:string
-  inputRate?:number; outputRate?:number
+  inputRate?:number; outputRate?:number; providerName?:string
 }
 export type Item = {cueId:string; partnerId?:string; number:number; body:{model:string; messages:{role:string;content:string}[]}}
 export type Preview = Service & {batch:string|null; items:Item[]}
@@ -27,10 +27,10 @@ export type Plan = {snapshot:Project; preview:Preview; mode:Mode; strategy:Strat
 export type Answer = Usage & {cueId:string; number:number; ja?:string; partnerJa?:string; failure?:string}
 
 const failures:Record<string,string>={
-  auth:'鉴权失败，请检查本机密钥与权限', balance:'服务额度不足', model:'找不到模型或服务地址',
-  limit:'服务限流，请稍后手动重试', timeout:'服务超时', network:'无法连接模型服务',
+  auth:'鉴权失败，请检查当前服务的密钥与权限', balance:'服务额度不足', model:'找不到模型或服务地址',
+  limit:'服务限流，请稍后手动重试', timeout:'服务超时', network:'无法连接模型服务', browser:'无法直连，请检查接口地址、网络及服务商的浏览器跨域设置',
   service:'服务异常或接口参数不兼容', format:'返回结构异常，已保留原稿', mismatch:'返回编号不符，已拒绝写入',
-  empty:'未返回日语译文', canceled:'请求已取消', invalid:'预览过期或本机配置发生变化',
+  empty:'未返回日语译文', canceled:'请求已取消', invalid:'预览过期或模型配置发生变化',
   skipped:'前序请求失败，此句尚未发送', stale:'内容或锁定状态已变，未写入结果',
   interrupted:'任务中断，未自动重试', local:'无法访问本机翻译接口', save:'项目保存失败，已停止后续请求',
 }

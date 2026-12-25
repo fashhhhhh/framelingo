@@ -1,5 +1,27 @@
-.session-key{display:flex;align-items:center;gap:12px;margin:10px 0}
-.dialog-body .session-key input{margin:0;min-width:0}
+.dialog-body .connection-form{display:grid;gap:10px;min-width:0}
+.dialog-body .connection-form>div:first-child{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:12px}
+.connection-form label{display:block;font-size:14px;font-weight:600;min-width:0}
+.provider-select{display:block;position:relative}
+.provider .provider-select svg{position:absolute;right:9px;top:11px;pointer-events:none;width:15px}
+.dialog-body .connection-form input:not([type=file]),.provider-select select{
+  margin:5px 0 0;border-radius:8px;border:1px solid #cfd9da;padding:8px 10px;width:100%;font-weight:400;
+  font-size:14px;background:white;min-width:0;height:39px;line-height:1.45}
+.provider-select select{appearance:none;padding-right:30px;margin:5px 0 0}
+.dialog-body .connection-form .session-key input{margin:0}
+.session-key{display:flex;gap:9px;align-items:center}
+.provider .session-key button{min-height:39px;padding-inline:12px}
+.provider .session-key button.primary{color:white}
+.provider .session-key button.outline{background:white}
+dialog:has(.connection-form) .actions:empty{display:none}
+.connection-form small,.provider.connection-form>small{display:block;font-weight:400;margin:0;overflow-wrap:anywhere}
+.connection-form label small{margin-top:5px}
+.connection-form [role=alert]{margin:0}
+.model-line+.provider{margin-top:10px}
+@media(max-width:520px){
+  .dialog-body .connection-form>div:first-child{grid-template-columns:1fr;gap:8px}
+  .connection-form .session-key{gap:5px}
+  .current-service>div:first-child{flex-wrap:wrap}
+}
 .provider a{color:var(--teal)}
 .provider>small{display:block;margin-top:8px}
 .review-bar,.review-reasons{display:flex;flex-wrap:wrap;align-items:center;gap:6px}

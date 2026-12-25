@@ -1,6 +1,6 @@
 import { projects } from './storage'
 import { parse,render } from './srt'
-import { translate } from './deepseek'
+import { translate } from './modelService'
 import { preview } from './captions'
 
 export async function webRequest(path:string,init?:RequestInit):Promise<Response>{

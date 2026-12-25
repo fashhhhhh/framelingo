@@ -7,7 +7,7 @@ export default defineConfig(({mode})=>({
     transformIndexHtml(){
       if(mode!=='pages')return []
       return [{tag:'meta',attrs:{'http-equiv':'Content-Security-Policy',
-        content:"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: https://api.deepseek.com; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'"},injectTo:'head-prepend'}]
+        content:"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: https:; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'"},injectTo:'head-prepend'}]
     },
   }],
   base:mode==='pages'?'/framelingo/':'/',

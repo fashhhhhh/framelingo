@@ -72,7 +72,11 @@ test('web saves survive reload, reject stale writes and recover from trash',asyn
   await page.locator('.trash-link').click()
   await page.getByRole('button',{name:/恢复项目/}).first().click()
   await btn(page,'恢复项目').last().click()
+  await expect(page.getByText('回收站为空')).toBeVisible()
+  await btn(page,'返回项目').click()
   await expect(page.locator('.recent-row')).toContainText('跨句')
+  await page.locator('.recent-row').click()
+  await expect(editor(page)).toHaveValue('学校で')
 })
 
 test('translation sends only approved text once and never persists a visitor key',async({page})=>{
