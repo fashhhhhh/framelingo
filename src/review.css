@@ -1,0 +1,32 @@
+.session-key{display:flex;align-items:center;gap:12px;margin:10px 0}
+.dialog-body .session-key input{margin:0;min-width:0}
+.provider a{color:var(--teal)}
+.provider>small{display:block;margin-top:8px}
+.review-bar,.review-reasons{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.review-bar button,.review-reasons button,.review-warnings button{padding:4px 7px;color:var(--teal);font-size:14px}
+.review-bar button:last-child{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+.review-bar button.fast{background:#fff0d7;color:#905012}
+.review-bar svg{width:15px}
+.cut,.joined>div,.review-stats{padding:12px 15px;margin:12px 0;border-radius:10px;background:#f1f7f6;overflow-wrap:anywhere}
+.cut label,.review-reasons b{font-size:14px;font-weight:600;color:var(--teal)}
+.cut input[type=range]{padding:2px 0;accent-color:var(--teal)}
+.cut>div{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}
+.cut span,.joined b,.pair-comparison b{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.cut span+span{border-left:1px solid #aacdc6;padding-left:12px}
+.pair-comparison{border-bottom:1px solid var(--line);padding:8px 0}
+.pair-comparison .choice{padding:8px 12px;margin:6px 0}
+.review-reasons b{width:100%}
+.review-reasons button[aria-pressed=true]{background:var(--teal);color:white}
+.review-stats div{color:var(--warn);font-size:14px}
+@media(min-width:901px) and (max-height:780px){
+  .app .player:not(:fullscreen) .screen{max-height:calc(100dvh - 506px);min-height:140px}
+  .app .inspect{gap:4px}
+  .review-bar button{padding-block:2px}
+}
+@media(min-width:901px) and (max-height:650px){
+  .app .player:not(:fullscreen) .screen{max-height:calc(100dvh - 423px);min-height:124px}
+}
+.review-warnings{max-height:22vh;overflow:auto}
+.review-warnings button{display:block;white-space:normal;text-align:left}
+@media(max-width:1250px){.review-bar{gap:2px}.review-bar button{font-size:13px;padding:3px 5px}}
+@media(max-width:600px){.review-bar button{padding:2px 4px}.review-bar svg{display:none}}

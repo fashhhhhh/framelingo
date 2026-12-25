@@ -1,0 +1,1 @@
+"""FrameLingo local application."""

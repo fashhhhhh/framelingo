@@ -1,0 +1,145 @@
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { AudioLines, ChevronDown, Film, Maximize, Minimize, Pause, Play, Repeat2, SkipBack, SkipForward, Video, Volume2, VolumeX } from 'lucide-react'
+import { asset, demoVideo } from './runtime'
+import { clock, currentAt, pad, type Project } from './model'
+
+export type Controls = { seek: (ms:number)=>void; pause:()=>void; toggle:()=>void; replay:()=>void; position:()=>number }
+type Props = {
+  p: Project; url: string; link: (file:File)=>void; move:(index:number)=>void
+  onTime: (index:number, playing:boolean)=>void; metadata:(duration:number)=>void
+  onFailure:()=>void; issues:boolean[]
+}
+export const Player = forwardRef<Controls,Props>(function Player({p,url,link,move,onTime,metadata,onFailure,issues},ref){
+  const media = useRef<HTMLVideoElement>(null)
+  const shell = useRef<HTMLElement>(null)
+  const stopAt = useRef<number|null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [position, setPosition] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [muted, setMuted] = useState(false)
+  const [mode,setMode] = useState(p.asr||!p.cues[p.selected].ja?'中日双语':'日语字幕')
+  const [expanded, setExpanded] = useState(false)
+  const [error,setError] = useState('')
+  const n = p.selected, cue = p.cues[n]
+  const active = currentAt(p.cues,position)
+  const now = p.cues[active]
+  const segments=useMemo(()=>duration>0 && p.cues.map((c,i)=>
+    <i key={c.id} className={issues[i]?'risk':c.confirmed?'checked':''}
+       style={{left:c.start/duration*100+'%',width:(c.end-c.start)/duration*100+'%'}}/>),[duration,p.cues,issues])
+
+  function tick() {
+    const v=media.current
+    if(!v) return
+    let t = Math.round(v.currentTime*1000)
+    if(stopAt.current !== null && t >= stopAt.current) {
+      t = stopAt.current - 1
+      stopAt.current = null
+      v.pause()
+      v.currentTime = t/1000
+    }
+    setPosition(t)
+    onTime(currentAt(p.cues,t),!v.paused)
+  }
+  const latest = useRef(tick)
+  latest.current = tick
+  useEffect(()=>{
+    if(!playing) return
+    let frame = 0
+    function draw(){latest.current();frame=requestAnimationFrame(draw)}
+    draw()
+    return ()=>cancelAnimationFrame(frame)
+  },[playing])
+  useEffect(()=>{
+    const update=()=>setExpanded(document.fullscreenElement===shell.current)
+    document.addEventListener('fullscreenchange',update)
+    return ()=>document.removeEventListener('fullscreenchange',update)
+  },[])
+  function seek(ms:number){
+    stopAt.current = null
+    if(!media.current || !media.current.readyState) return
+    media.current.pause()
+    media.current.currentTime = Math.min(ms,duration||Infinity)/1000
+    tick()
+  }
+  function play() {
+    const v=media.current
+    if(!v) return
+    setError('')
+    void v.play().catch(e=>{if(e.name!=='AbortError') setError('无法播放，请尝试重新关联或更换视频。')})
+  }
+  function toggle() {
+    if(!media.current) return
+    stopAt.current=null
+    if(media.current.paused) play()
+    else media.current.pause()
+  }
+  function replay() {
+    if(!media.current || cue.start >= duration) return
+    seek(cue.start)
+    stopAt.current=cue.end
+    play()
+  }
+  useImperativeHandle(ref,()=>({seek,toggle,replay,position:()=>position,pause:()=>media.current?.pause()}))
+  function choose(e: ChangeEvent<HTMLInputElement>) {
+    const f=e.target.files?.[0]
+    if(f) link(f)
+    e.target.value=''
+  }
+  const attachment = <label className={'choose ' + (url ? 'as-link' : 'outline')} title="关联本地视频">
+    <Video/>{url ? '更换视频' : '关联视频'}<input aria-label="关联本地视频" type="file" accept="video/mp4,.mp4" onChange={choose}/>
+  </label>
+
+  if (!url) return <section className="card context">
+    <div className="section-title"><h2>上下文</h2>{attachment}</div>
+    <div className="media-note"><Film/>{p.mediaName ? '请重新关联 '+p.mediaName : '仅字幕模式 · 可随时关联本地 MP4'}</div>
+    {[n-1,n,n+1].filter(i=>p.cues[i]).map(i=>
+      <button className={'context-cue '+(i===n?'here':'')} key={i} onClick={()=>move(i)}>
+        <small>{i===n?'当前句':i<n?'上一句':'下一句'}　{clock(p.cues[i].start,true)}</small>
+        <span>{p.cues[i].zh}</span><span lang="ja">{p.cues[i].ja || '待填写日语'}</span>
+      </button>)}
+  </section>
+
+  return <section className="card player" ref={shell}>
+    <div className="section-title"><h2>原片预览</h2>
+      {p.sample && !p.mediaName ? <small>无声示例</small> : attachment}
+      <label className="mode"><select aria-label="显示字幕" value={mode} onChange={e=>setMode(e.target.value)}>
+        {['日语字幕','中文字幕','中日双语','隐藏字幕'].map(t=><option key={t}>{t}</option>)}
+      </select><ChevronDown/></label>
+    </div>
+    <div className="screen" onClick={toggle}>
+      <video ref={media} src={url} playsInline preload="auto" poster={url===demoVideo?asset('demo.png'):undefined}
+        onLoadedMetadata={e=>{
+          const v=e.currentTarget
+          if(!v.videoWidth || !Number.isFinite(v.duration) || v.duration<=0){onFailure();return}
+          const d=Math.round(v.duration*1000)
+          setDuration(d); metadata(d)
+          v.currentTime = Math.min(cue.start,d)/1000
+          tick()
+        }} onError={onFailure} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)}
+        onTimeUpdate={tick} onSeeked={tick} />
+      {now && mode!=='隐藏字幕' && <div className="sub-overlay">
+        {mode!=='中文字幕' && now.ja && <span lang="ja">{now.ja}</span>}
+        {mode!=='日语字幕' && now.zh && <span>{now.zh}</span>}
+      </div>}
+    </div>
+    <div className="timeline" title="拖动定位 · 橙色为疑点，深绿为已确认">
+      <div className="track" aria-hidden="true">{segments}</div>
+      <div className="playhead" style={{left:position/(duration||1)*100+'%'}}/>
+      <input aria-label="播放位置" type="range" min={0} max={duration} step="1" value={position}
+        onChange={e=>{const t=+e.target.value;stopAt.current=null;media.current!.currentTime=t/1000;tick()
+          const idx=currentAt(p.cues,t);if(idx>=0) onTime(idx,true)}}/>
+    </div>
+    <div className="controls">
+      <button className="icon" title="上一句" aria-label="上一句" disabled={!n} onClick={()=>move(n-1)}><SkipBack/></button>
+      <button className="icon play" title="空格 播放或暂停" aria-label={playing?'暂停':'播放'} onClick={toggle}>{playing?<Pause/>:<Play/>}</button>
+      <button className="icon" title="下一句" aria-label="下一句" disabled={n===p.cues.length-1} onClick={()=>move(n+1)}><SkipForward/></button>
+      <div className="clock"><b>{clock(position)}</b> / {clock(duration)}</div>
+      {!p.sample && <button className="icon sound" aria-label={muted?'取消静音':'静音'} onClick={()=>{media.current!.muted=!muted;setMuted(!muted)}}>{muted?<VolumeX/>:<Volume2/>}</button>}
+      <button className="replay" title={'回放第 '+pad(n+1)+' 句'} disabled={!duration||cue.start>=duration} onClick={replay}>
+        {p.sample?<Repeat2/>:<AudioLines/>}<span>{p.sample?'重播本句':'回听本句'}</span></button>
+      <button className="icon expand" aria-label={expanded?'退出全屏':'全屏'} onClick={()=>expanded?document.exitFullscreen():shell.current?.requestFullscreen()}>
+        {expanded?<Minimize/>:<Maximize/>}</button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+  </section>
+})

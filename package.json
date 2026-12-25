@@ -1,0 +1,30 @@
+{
+  "name": "framelingo",
+  "private": true,
+  "version": "0.4.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build:pages": "tsc --noEmit && vite build --mode pages && node tools/web-assets.mjs",
+    "preview:pages": "vite preview --mode pages --host 127.0.0.1 --port 18767 --strictPort",
+    "test:pages": "playwright test -c playwright.pages.config.ts",
+    "build": "tsc --noEmit && vite build",
+    "test:e2e": "playwright test",
+    "test:translation": "playwright test --config playwright.translation.config.ts"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "3.8.1",
+    "lucide-react": "^0.577.0",
+    "mediabunny": "1.66.8",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.1",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1"
+  }
+}

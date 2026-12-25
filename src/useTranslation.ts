@@ -1,0 +1,145 @@
+import { useEffect, useRef, useState } from 'react'
+import { id, request, type Project } from './model'
+import { applicable, jsonBody, setAttempt, writeTranslation,
+  type Answer, type Attempt, type Item, type Plan } from './translation'
+
+type Bus = {current:{current:Project}; update:(p:Project)=>void; save:()=>Promise<boolean>}
+type Job = {key:string; stop:boolean; unloading:boolean; abort:AbortController}
+type Progress = {number:number; complete:number; total:number; failed:number}
+type Choice = {plan:Plan; item:Item; text:string; partnerJa?:string; attempt:Attempt}
+
+export function discard(key?:string|null) {
+  if (key) void request('translation/'+key,{method:'DELETE'}).catch(()=>{})
+}
+
+export function useTranslation({current,update,save}:Bus, toast:(msg:string)=>void) {
+  const active = useRef<Job|null>(null)
+  const [progress,setProgress]=useState<Progress|null>(null)
+  const [choice,setChoice]=useState<Choice|null>(null)
+  const [summary,setSummary]=useState<{project:string; label:string; failed:boolean}|null>(null)
+  function stop(){
+    const job=active.current
+    if(!job) return
+    job.stop=true
+    discard(job.key)
+    job.abort.abort()
+  }
+  useEffect(()=>{
+    // The in-flight attempt was saved before dispatch. Do not let a closing tab
+    // race the reopened project with a last-minute "user canceled" write.
+    const leave=()=>{
+      if(active.current) {
+        active.current.unloading=true
+        stop()
+      }
+    }
+    // Navigation can interrupt fetch before pagehide. Suspend before the browser
+    // tears down the request, without interfering with an unsaved-edits prompt.
+    const navigating=(e:BeforeUnloadEvent)=>{if(!e.defaultPrevented)leave()}
+    window.addEventListener('beforeunload',navigating)
+    window.addEventListener('pagehide',leave)
+    return ()=>{
+      window.removeEventListener('beforeunload',navigating)
+      window.removeEventListener('pagehide',leave)
+    }
+  },[])
+  function decide(accept:boolean) {
+    if(!choice)return
+    const {plan,item,text,attempt}=choice
+    const value=current.current
+    setChoice(null)
+    if(value.id!==plan.snapshot.id)return
+    if(!accept) return update(setAttempt(value,{...attempt,state:'declined'}))
+    if(!applicable(plan,item,value)) {
+      update(setAttempt(value,{...attempt,state:'stale',reason:'stale'}))
+      return toast('内容已改变，候选已失效。')
+    }
+    const record:Attempt={...attempt,state:'accepted'}
+    let next=writeTranslation(value,item,record,text,true)
+    if(item.partnerId && choice.partnerJa){
+      const partner={...item,number:item.number+1,cueId:item.partnerId}
+      next=writeTranslation(next,partner,record,choice.partnerJa,true)
+    }
+    update(next)
+    toast('已采用新译文并锁定，请复核后确认。')
+  }
+
+  async function start(plan:Plan) {
+    const {preview,mode,strategy}=plan
+    const key=preview.batch
+    if(active.current || !key || !preview.configured)return
+    const job:Job={key,stop:false,unloading:false,abort:new AbortController()}
+    active.current=job
+    setSummary(null)
+    const total=preview.items.length
+    let complete=0, success=0, failed=0, stale=0
+    let blocked=''
+    try {
+      for(const item of preview.items) {
+        if(job.stop || current.current.id!==plan.snapshot.id)break
+        setProgress({number:item.number,complete,total,failed})
+        const attempt:Attempt={runId:id(),cueId:item.cueId,partnerId:item.partnerId,at:new Date().toISOString(),model:preview.model,
+          provider:new URL(preview.endpoint).host,strategy,prompt:preview.prompt,ms:0,state:'running',reason:''}
+        if(!applicable(plan,item,current.current)) {
+          update(setAttempt(current.current,{...attempt,state:'stale',reason:'stale'}))
+          stale++; complete++; continue
+        }
+        if(blocked) {
+          update(setAttempt(current.current,{...attempt,state:'failed',reason:'skipped'}))
+          failed++; complete++; continue
+        }
+        update(setAttempt(current.current,attempt))
+        const saved=await save()
+        if(!saved) blocked='save'
+        let result:Answer={cueId:item.cueId, number:item.number, ms:0}
+        if(!job.stop && saved && applicable(plan,item,current.current)) {
+          try {
+            const res=await request('translation/'+key+'/run',{
+              ...jsonBody({cueId:item.cueId,approved:true}),signal:job.abort.signal})
+            result=await res.json()
+          } catch {
+            result.failure='invalid'
+          }
+        }
+        if(job.unloading || current.current.id!==plan.snapshot.id)break
+        const {ms,inputTokens,outputTokens,estimatedCny}=result
+        const record={...attempt,ms,inputTokens,outputTokens,estimatedCny}
+        const value=current.current
+        if(job.stop || result.failure==='canceled') {
+          update(setAttempt(value,{...record,state:'canceled',reason:'canceled'}))
+          job.stop=true
+          break
+        }
+        if(!applicable(plan,item,value)) {
+          update(setAttempt(value,{...record,state:'stale',reason:'stale'})); stale++
+        } else if(blocked || result.failure || !result.ja || (item.partnerId && !result.partnerJa) || result.cueId!==item.cueId || result.number!==item.number) {
+          const reason=blocked || result.failure || 'format'
+          update(setAttempt(value,{...record,state:'failed',reason}))
+          failed++
+          if(['invalid','limit','auth','network','balance','model'].includes(reason))blocked=reason
+        } else if(mode!=='fill') {
+          const chosen:Attempt={...record,state:'candidate'}
+          update(setAttempt(value,chosen))
+          setChoice({plan,item,text:result.ja,partnerJa:result.partnerJa,attempt:chosen})
+          success++
+        } else {
+          update(writeTranslation(value,item,{...record,state:'filled'},result.ja,false))
+          success++
+        }
+        complete++
+      }
+    } finally {
+      discard(key)
+      if(!job.unloading) await save()
+      active.current=null
+      setProgress(null)
+      if(mode==='fill'||!success){
+        const label=[job.stop?'已取消后续翻译':mode==='fill'?'已填入 '+success+' 句':'未替换现有译文',
+          failed ? failed+' 句失败或未发送':'',stale ? stale+' 句变更后已跳过':''].filter(Boolean).join(' · ')
+        setSummary({project:plan.snapshot.id,label,failed:Boolean(failed || stale)})
+      }
+    }
+  }
+  return {progress,choice,start,stop,decide,summary:summary?.project===current.current.id ? summary : null,
+    hide:()=>setSummary(null)}
+}
