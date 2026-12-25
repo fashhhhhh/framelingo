@@ -6,6 +6,10 @@
 [lang=ja]{font-family:"Segoe UI","Meiryo","Yu Gothic UI","Microsoft YaHei","Noto Sans JP",sans-serif}
 .primary,.outline{border-radius:9px}
 .primary{box-shadow:0 2px 4px #075d5614}
+@media(min-width:1050px) and (min-height:801px){
+  .app .bar{height:66px}
+  .app .bar .primary,.app .bar .outline{min-height:38px;padding:8px 16px}
+}
 .app .brand svg{color:var(--muted);margin-right:3px}
 .app .brand img{width:36px}
 .app .brand:hover svg{color:var(--teal)}
@@ -13,14 +17,15 @@
 .pill{background:#f7f1e8;color:#79592c;font-size:12px;border-radius:6px}
 .pill.asr-pill{background:var(--light);color:var(--teal)}
 .save{font-size:13px}
-.app .bar .ai-button{background:#eaf7f3;border-color:#b6dcd1}
+.app .bar .ai-button{background:white;border-color:var(--line);color:var(--teal)}
 .app .bar .ai-button:hover{background:#ddf0ea}
-.card{border-radius:15px;box-shadow:0 2px 5px #1e393607}
+.card{border-radius:14px;box-shadow:none}
 .player .section-title small{background:#f2f5f5;padding:3px 9px;border-radius:6px;font-size:12px}
 .mode{background:var(--light);border-radius:7px}
 .mode select{padding:5px 28px 5px 10px;color:var(--teal);font-weight:600}
 .mode svg{right:7px;color:var(--teal)}
 .screen{border-radius:9px}
+.styled-layer{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .timeline{margin:13px 2px 9px;height:26px}
 .track{background:#eef3f3;height:14px;border-radius:4px}
 .track i{background:#bbd6d0;border-right:2px solid white;border-radius:3px}
@@ -45,7 +50,6 @@
 .next-action{margin-top:auto;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;padding-top:10px;font-size:13px;color:var(--muted)}
 .next-action button{margin-left:auto;color:var(--teal);font-weight:600;padding:5px 6px}
 .next-action svg{width:15px}
-.languages{font-size:13px;background:#f2f6f6;padding:3px 9px;border-radius:6px}
 .editor .section-title h1{margin:0;font-size:20px}
 .editor .section-title .progress{margin-left:auto;width:14%;height:6px}
 .editor .section-title{gap:12px}

@@ -13,7 +13,13 @@ export type Recognition = {
   at:string; engine:string
   model:string; device:string; audioMs:number; extractMs:number; loadMs:number; recognitionMs:number; totalMs:number
 }
+export type CaptionStyle = {
+  size:number; color:string; position:'top'|'middle'|'bottom'; outline:number; background:boolean
+}
+export const defaultStyle:CaptionStyle={size:100,color:'#ffffff',position:'bottom',outline:1,background:true}
+
 export type Project = {
+  captionStyle?: CaptionStyle
   schemaVersion: 1; id: string; revision: number; name: string; sample: boolean
   mediaName: string; duration: number | null; selected: number; cues: Cue[]
   preferences?: Preferences; attempts?: Attempt[]

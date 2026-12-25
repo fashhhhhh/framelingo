@@ -11,7 +11,8 @@ test.beforeEach(async({page})=>{
 })
 
 test('home goes straight to projects and keeps the workflow in the guide',async({page})=>{
-  await expect(page.locator('.hero + .project-manager')).toBeVisible()
+  await expect(button(page,'体验示例')).toBeEnabled()
+  await expect(page.locator('.first-try')).toHaveCount(0)
   await expect(page.locator('.workflow')).toHaveCount(0)
   await expect(button(page,'AI 翻译')).toHaveCount(0)
   await button(page,'使用指南').click()

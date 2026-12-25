@@ -3,7 +3,7 @@ import math
 import re
 import unicodedata
 
-from .subtitles import Cue
+from .subtitles import CaptionStyle, Cue
 
 HEADER = """[Script Info]
 ScriptType: v4.00+
@@ -80,8 +80,8 @@ def background(w, h):
             "l 0 10 b 0 4 4 0 10 0")
 
 
-def layout(cue, bi, h, number):
-    scale = min(1.30, max(.55, h / 550), max(1, h / 1080))
+def layout(cue, bi, h, number, settings):
+    scale = min(1.30, max(.55, h / 550), max(1, h / 1080)) * settings.size / 100
     lines = []
     width = 235
     height = 0
@@ -94,13 +94,18 @@ def layout(cue, bi, h, number):
             height += size
             width = max(width, sum(map(cell, line))*glyph*scale)
     if height > h * .55:
-        raise ValueError(f"第 {number} 句占用画面过多，请缩短字幕或减少手动换行。")
+        raise ValueError(f"第 {number} 句占用画面过多，请调小字号、缩短或拆分字幕。")
     w = 2 * math.ceil(width / 2) + 42
-    y = h - round(h * (.11 if h>1080 else .055)) - height - 16
-    yield "Box", r"{\pos(%d,%d)\p1}" % (540-w//2, y) + background(w, height + 16)
+    margin = round(h * (.11 if h>1080 else .06))
+    y = {"bottom": h-margin-height-16, "middle": (h-height-16)//2, "top": margin}[settings.position]
+    if settings.background:
+        yield "Box", r"{\pos(%d,%d)\p1}" % (540-w//2, y) + background(w, height + 16)
+    rgb = settings.color
+    bgr = rgb[5:7]+rgb[3:5]+rgb[1:3]
+    effects = r"\1c&H%s&\bord%.2f\shad0" % (bgr, 1.5*settings.outline*scale)
     for tag, text, offset in lines:
         pct = round(100*scale)
-        yield tag, r"{\pos(540,%d)\fscx%d\fscy%d}" % (y + 8 + offset, pct, pct) + text
+        yield tag, r"{\pos(540,%d)\fscx%d\fscy%d%s}" % (y + 8 + offset, pct, pct, effects) + text
 
 
 def check_intervals(cues: list[Cue], duration: int):
@@ -113,7 +118,8 @@ def check_intervals(cues: list[Cue], duration: int):
         last = c.end
 
 
-def compose(cues: list[Cue], bi: bool, width: int, height: int, preview=False):
+def compose(cues: list[Cue], bi: bool, width: int, height: int, preview=False, settings: CaptionStyle | None = None):
+    settings = settings or CaptionStyle()
     h = round(1080 * height / width)
     if not 100 <= h <= 12000:
         raise ValueError("视频宽高比异常，请检查原片。")
@@ -121,7 +127,7 @@ def compose(cues: list[Cue], bi: bool, width: int, height: int, preview=False):
     for i,cue in enumerate(cues,1):
         start = 0 if preview else (cue.start+5)//10
         end = 100 if preview else max(start+1, (cue.end+5)//10)
-        for style, drawing in layout(cue, bi, h, i):
+        for style, drawing in layout(cue, bi, h, i, settings):
             layer = 0 if style == "Box" else 1
             parts.append(f"Dialogue: {layer},{stamp(start)},{stamp(end)},{style},,0,0,0,,{drawing}\n")
     return "".join(parts)

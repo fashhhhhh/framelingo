@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import ClientDisconnect
 
 from .captions import check_intervals, compose
-from .subtitles import Cue, Project, render_srt
+from .subtitles import CaptionStyle, Cue, Project, render_srt
 
 router = APIRouter(prefix="/api/video")
 FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -63,15 +63,19 @@ def check_log(log):
         raise HTTPException(422, "缺少显示某些字符的字体，请安装中日文字体或替换特殊符号。")
 
 
+class PreviewCue(Cue):
+    captionStyle: CaptionStyle | None = None
+
+
 @router.post("/preview")
-def preview(request: Request, cue: Cue, width: int = Query(gt=0), height: int = Query(gt=0),
+def preview(request: Request, cue: PreviewCue, width: int = Query(gt=0), height: int = Query(gt=0),
             bilingual: bool = False):
     """Render only a transparent caption layer. The browser keeps the preview frame."""
     root = request.app.state.video_dir
     try:
         root.mkdir(exist_ok=True, parents=True)
         with tempfile.TemporaryDirectory(prefix="render-", dir=root) as path:
-            caption_file(Path(path), [cue], bilingual, width, height, preview=True)
+            caption_file(Path(path), [cue], bilingual, width, height, preview=True, settings=cue.captionStyle)
             factor = min(1080/width, 1440/height, 1)
             w, h = max(2, round(width*factor)), max(2, round(height*factor))
             cmd = [ffmpeg(), *BASE_ARGS, "-f", "lavfi", "-i",
@@ -92,6 +96,7 @@ class Job:
     cues: list[Cue]
     bilingual: bool
     name: str
+    settings: CaptionStyle | None = None
     id: UUID = field(default_factory=uuid4)
     phase: str = "pending"
     percent: int = 0
@@ -141,7 +146,7 @@ async def prepare(project: Project, bilingual: bool = False):
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', '_', project.name).strip(' .')[:68] or "FrameLingo"
-    job = Job(project.cues, bilingual, name + (".ja-zh.mp4" if bilingual else ".ja.mp4"))
+    job = Job(project.cues, bilingual, name + (".ja-zh.mp4" if bilingual else ".ja.mp4"), project.captionStyle)
     jobs[job.id] = job
     job.expire(120)
     return {"id": job.id, "name": job.name}
@@ -244,7 +249,7 @@ async def encode(request, job):
                                    "-an", "-vf", "showinfo", "-f", "null", "-"])
     w, h, duration, codec = probe(info)
     check_intervals(job.cues, duration+5)  # FFmpeg's display duration is rounded to centiseconds.
-    await run_in_threadpool(caption_file, folder, job.cues, job.bilingual, w, h)
+    await run_in_threadpool(caption_file, folder, job.cues, job.bilingual, w, h, settings=job.settings)
     job.phase = "encoding"
     audio_args = ["-c:a", "copy"] if codec == "copy" else ["-c:a", "aac", "-b:a", "192k"] if codec == "aac" else ["-an"]
     await run(job, request, ["-xerror", "-stats_period", "0.25", "-progress", "pipe:1", *INPUT,

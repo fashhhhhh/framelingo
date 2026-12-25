@@ -1,7 +1,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { AudioLines, ChevronDown, Film, Maximize, Minimize, Pause, Play, Repeat2, SkipBack, SkipForward, Video, Volume2, VolumeX } from 'lucide-react'
 import { asset, demoVideo } from './runtime'
-import { clock, currentAt, pad, type Project } from './model'
+import { paint } from './web/captions'
+import { clock, currentAt, pad, type Project, type CaptionStyle, type Cue } from './model'
 
 export type Controls = { seek: (ms:number)=>void; pause:()=>void; toggle:()=>void; replay:()=>void; position:()=>number }
 type Props = {
@@ -9,12 +10,35 @@ type Props = {
   onTime: (index:number, playing:boolean)=>void; metadata:(duration:number)=>void
   onFailure:()=>void; issues:boolean[]
 }
+function StyledLayer({cue,mode,style,aspect}:{cue:Cue;mode:string;style:CaptionStyle;aspect:number}){
+  const ref=useRef<HTMLCanvasElement>(null)
+  const [overflow,setOverflow]=useState(false)
+  const ja=mode!=='中文字幕'?cue.ja:''
+  const zh=mode!=='日语字幕'?cue.zh:''
+  useEffect(()=>{
+    const canvas=ref.current!
+    canvas.width=Math.round(Math.min(1440,1440*aspect))
+    canvas.height=Math.round(Math.min(1440,1440/aspect))
+    const ctx=canvas.getContext('2d')
+    if(!ctx){setOverflow(true);return}
+    try{
+      paint(ctx,{...cue,ja,zh},!!zh,style)
+      setOverflow(false)
+    }catch{setOverflow(true)}
+  },[aspect,style,cue,ja,zh])
+  return <>
+    <canvas className="styled-layer" ref={ref} hidden={overflow} aria-label={[ja,zh].join(' ')}/>
+    {overflow&&<div className="sub-overlay"><span>{[ja,zh].filter(Boolean).join('\n')}</span></div>}
+  </>
+}
+
 export const Player = forwardRef<Controls,Props>(function Player({p,url,link,move,onTime,metadata,onFailure,issues},ref){
   const media = useRef<HTMLVideoElement>(null)
   const shell = useRef<HTMLElement>(null)
   const stopAt = useRef<number|null>(null)
   const [playing, setPlaying] = useState(false)
   const [position, setPosition] = useState(0)
+  const [aspect,setAspect]=useState(16/9)
   const [duration, setDuration] = useState(0)
   const [muted, setMuted] = useState(false)
   const [mode,setMode] = useState(p.asr||!p.cues[p.selected].ja?'中日双语':'日语字幕')
@@ -112,15 +136,18 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
           const v=e.currentTarget
           if(!v.videoWidth || !Number.isFinite(v.duration) || v.duration<=0){onFailure();return}
           const d=Math.round(v.duration*1000)
+          setAspect(v.videoWidth/v.videoHeight)
           setDuration(d); metadata(d)
           v.currentTime = Math.min(cue.start,d)/1000
           tick()
         }} onError={onFailure} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)}
         onTimeUpdate={tick} onSeeked={tick} />
-      {now && mode!=='隐藏字幕' && <div className="sub-overlay">
+      {now && mode!=='隐藏字幕' && (p.captionStyle
+        ? <StyledLayer cue={now} mode={mode} style={p.captionStyle} aspect={aspect}/>
+        : <div className="sub-overlay">
         {mode!=='中文字幕' && now.ja && <span lang="ja">{now.ja}</span>}
         {mode!=='日语字幕' && now.zh && <span>{now.zh}</span>}
-      </div>}
+      </div>)}
     </div>
     <div className="timeline" title="拖动定位 · 橙色为疑点，深绿为已确认">
       <div className="track" aria-hidden="true">{segments}</div>

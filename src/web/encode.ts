@@ -26,7 +26,7 @@ export async function encode(p:Project,bi:boolean,blob:Blob,signal:AbortSignal,u
         if(i<p.cues.length && p.cues[i].start<=t){
           if(active!==i){
             layer.clearRect(0,0,w,h)
-            try{paint(layer,p.cues[i],bi)}catch{throw new Error('第 '+(i+1)+' 句占用画面过多，请拆分后再导出。')}
+            try{paint(layer,p.cues[i],bi,p.captionStyle)}catch{throw new Error('第 '+(i+1)+' 句占用画面过多，请调小字号或拆分字幕。')}
             active=i
           }
           ctx.drawImage(layer.canvas,0,0)

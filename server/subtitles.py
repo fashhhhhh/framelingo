@@ -89,6 +89,14 @@ class Segment(Transcript):
     id: UUID
 
 
+class CaptionStyle(Record):
+    size: int = Field(default=100, ge=70, le=140)
+    color: str = Field(default="#ffffff", pattern=r"^#[0-9a-fA-F]{6}$")
+    position: Literal["top", "middle", "bottom"] = "bottom"
+    outline: int = Field(default=1, ge=0, le=3)
+    background: bool = True
+
+
 class ExportSettings(Record):
     video: bool
     bilingual: bool
@@ -134,6 +142,7 @@ class Project(Record):
     attempts: list[Attempt] | None = None
     asr: Recognition | None = None
     initialSegments: list[Segment] | None = None
+    captionStyle: CaptionStyle | None = None
     lastExport: ExportSettings | None = None
 
     @model_validator(mode="after")

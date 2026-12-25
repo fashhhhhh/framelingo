@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowUpDown, Check, Clapperboard, Copy, Ellipsis, FileText, FolderOpen, ListFilter, Pencil, RotateCcw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowUpDown, Check, Clapperboard, Copy, Ellipsis, FileText, FolderOpen, ListFilter, Pencil, RotateCcw, Search, Trash2, X } from 'lucide-react'
 import { asset } from './runtime'
 import { clock, message, request, type Summary } from './model'
 import { lastKey } from './useProject'
@@ -29,7 +29,7 @@ export function useCatalog(){
 type Editor={id:string; revision:number; renamed:(name:string,revision:number)=>void; leave:()=>void}
 type Props={
   catalog:ReturnType<typeof useCatalog>; select:(id:string)=>void; loading?:boolean
-  editor?:Editor; practice?:ReactNode; warning?:string
+  editor?:Editor; warning?:string
 }
 const labels={rename:'重命名',copy:'创建副本',trash:'删除项目',restore:'恢复项目',purge:'永久删除'}
 type Action=keyof typeof labels
@@ -119,7 +119,7 @@ function Item({item:p,deleted,editor,disabled,select,choose}:{
   </div>
 }
 
-export function ProjectList({catalog,select,loading,editor,practice,warning}:Props){
+export function ProjectList({catalog,select,loading,editor,warning}:Props){
   const {projects,trash,error,refresh}=catalog
   const [deleted,setDeleted]=useState(false)
   const [query,setQuery]=useState('')
@@ -158,11 +158,10 @@ export function ProjectList({catalog,select,loading,editor,practice,warning}:Pro
     setSuccess({copy:'已创建副本',rename:'项目已重命名',trash:'已移入回收站',restore:'已恢复到项目列表',purge:'已永久删除'}[action])
     await refresh()
   }
-  const fresh=projects?.length===0&&!deleted&&!!practice
+  if(!editor&&!deleted&&!projects?.length&&!trash.length&&!error&&!notice&&!success)return null
   return <section className="project-manager" aria-label="项目管理">
     <div className="manager-head">
-      <h2>{deleted?'回收站':fresh?'新手练习':editor?'全部项目':'最近项目'}{!fresh&&source&&<small>{source.length}</small>}</h2>
-      {fresh&&<span><ShieldCheck/>无需配置模型</span>}
+      <h2>{deleted?'回收站':editor?'全部项目':'最近项目'}{source&&<small>{source.length}</small>}</h2>
       <button className="trash-link" onClick={switchList}>{deleted?<><FolderOpen/>返回项目</>:<><Trash2/>回收站{trash.length>0?' ('+trash.length+')':''}</>}</button>
       {!!source?.length&&<div className="library-filters">
         <label><ListFilter/><select aria-label="筛选状态" value={filter} onChange={e=>setFilter(e.target.value)}>
@@ -178,7 +177,7 @@ export function ProjectList({catalog,select,loading,editor,practice,warning}:Pro
     {deleted&&<p className="trash-note">回收站不会自动清空。永久删除只影响项目记录，原素材与导出文件都会保留。</p>}
     {(error||notice)&&<div className="recent-error" role="alert">{error||notice}<button onClick={()=>{setNotice(undefined);void refresh()}}>刷新列表</button></div>}
     {success&&<div className="manage-result" role="status"><Check/>{success}<button aria-label="隐藏提示" onClick={()=>setSuccess('')}><X/></button></div>}
-    {!projects ? !error&&<p>读取项目中…</p>:fresh ? practice :
+    {!projects ? !error&&<p>读取项目中…</p>:
       <div className="recent-list">
         {!!source?.length&&<div className="recent-labels"><span>项目名称</span><span>状态</span><span>确认进度</span><span>{deleted?'删除时间':'最近修改'}</span><span>操作</span></div>}
         {matching?.map(p=><Item key={p.id} item={p} deleted={deleted} editor={editor} disabled={loading} select={select} choose={choose}/>)}

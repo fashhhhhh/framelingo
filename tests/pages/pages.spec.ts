@@ -152,3 +152,56 @@ test('browser inference and MP4 export with a real audio track',async({page},tes
   expect((await readFile(await file.path())).subarray(4,8).toString()).toBe('ftyp')
   expect(outgoing).toEqual([])
 })
+
+test('caption style changes the actual overlay, survives reopening and resets without styling SRT',async({page})=>{
+  await btn(page,'体验示例').click()
+  await saved(page)
+  await btn(page,'导出').click()
+  const ready=()=>expect(btn(page,'导出 MP4')).toBeEnabled()
+  const preview=page.getByAltText('字幕合成预览')
+  await ready()
+  const first=await preview.getAttribute('src')
+  await btn(page,'顶部').click()
+  await btn(page,'暖黄').click()
+  await page.getByLabel('字幕字号').press('ArrowRight')
+  await page.getByLabel('字幕描边').press('End')
+  await page.getByRole('switch').click()
+  await ready()
+  const info=await preview.evaluate((img:HTMLImageElement)=>{
+    const c=document.createElement('canvas')
+    c.width=img.naturalWidth;c.height=img.naturalHeight
+    const ctx=c.getContext('2d')!
+    ctx.drawImage(img,0,0)
+    const {data}=ctx.getImageData(0,0,c.width,c.height)
+    let yellow=0,bottom=0
+    for(let i=0;i<data.length;i+=4){
+      if(!data[i+3])continue
+      if(i>data.length*.6)bottom++
+      if(data[i]===255&&data[i+1]===220&&data[i+2]===102)yellow++
+    }
+    return {yellow,bottom}
+  })
+  expect(info.bottom).toBe(0)
+  expect(info.yellow).toBeGreaterThan(20)
+  await btn(page,'SRT 字幕').click()
+  await expect(page.locator('.caption-style')).toHaveCount(0)
+  await btn(page,'返回校对').click()
+  await saved(page)
+  await page.reload()
+  await expect(page.locator('.styled-layer')).toBeVisible()
+  await btn(page,'导出').click()
+  await expect(btn(page,'顶部')).toHaveAttribute('aria-pressed','true')
+  await expect(page.getByLabel('字幕字号')).toHaveValue('105')
+  await expect(page.getByLabel('字幕描边')).toHaveValue('3')
+  await expect(page.getByRole('switch')).not.toBeChecked()
+  await btn(page,'恢复默认').click()
+  await ready()
+  expect(await preview.getAttribute('src')===first).toBe(true)
+  await page.setViewportSize({width:360,height:720})
+  await expect(btn(page,'底部')).toBeVisible()
+  expect(await page.locator('dialog').evaluate(d=>d.scrollWidth<=d.clientWidth)).toBe(true)
+  await btn(page,'返回校对').click()
+  await btn(page,'返回项目首页').click()
+  await expect(page.locator('.recent-row')).toHaveCount(1)
+  await expect(btn(page,'体验示例')).toHaveCount(0)
+})

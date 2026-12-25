@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from server import app as service, video
 from server.captions import compose, wrap
-from server.subtitles import Cue
+from server.subtitles import CaptionStyle, Cue
 
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 MP4 = {"Content-Type":"video/mp4"}
@@ -173,3 +173,26 @@ def test_probe_preserves_aac_and_converts_other_audio():
           b"  Stream #0:1[0x2](zho): Audio: ")
     assert video.probe(base+b"aac (LC)")== (720,1280,13210,"copy")
     assert video.probe(base+b"mp3, 44100 Hz")== (720,1280,13210,"aac")
+
+def test_custom_styling_used_by_preview_and_job(api):
+    p = project()
+    cue = p["cues"][0]
+    style = dict(color="#ffdc66", position="top", size=110, outline=2, background=False)
+    name = "/api/video/preview?width=768&height=432"
+    base = api.post(name, json=cue)
+    edited = api.post(name, json={**cue, "captionStyle": style})
+    assert edited.status_code == 200 and edited.content != base.content
+    settings = CaptionStyle(**style)
+    script = compose([Cue(**cue)], True, 768, 432, settings=settings)
+    assert ",Box,," not in script and r"\1c&H66dcff&\bord3.30" in script
+    job = api.post("/api/video/jobs", json={**p, "captionStyle":style})
+    assert job.status_code == 200
+    assert next(iter(video.jobs.values())).settings == settings
+    api.delete("/api/video/jobs/"+job.json()["id"])
+
+
+@pytest.mark.parametrize("invalid", [dict(size=180), dict(outline=-1), dict(color="#ffaa00}"), dict(position="left")])
+def test_invalid_style_rejected(api, invalid):
+    p = {**project(), "captionStyle":invalid}
+    assert api.post("/api/video/jobs", json=p).status_code == 422
+    assert not video.jobs

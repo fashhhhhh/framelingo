@@ -232,11 +232,10 @@ function Workspace({initial,file,home}:Session & {home:(id:string,file?:File)=>v
   return <div className="app">
     <header><div className="bar">
       <button className="brand" aria-label="返回项目首页" title="返回项目首页" disabled={busy} onClick={goHome}>
-        <ArrowLeft/><img src={asset('logo.svg')} alt=""/><b>译帧</b><strong>FrameLingo</strong>
+        <ArrowLeft/><img src={asset('logo.svg')} alt=""/><b>译帧</b>
       </button>
       <div className="divider"/>
       <button className="project-title" title="重命名项目" onClick={()=>show('rename')}><b>{p.name}</b><ChevronDown/></button>
-      {p.sample && <span className="pill">自编示例</span>}
       {p.asr && <span className="pill asr-pill" title={p.asr.model+' · '+p.asr.device}>本地转写</span>}
       <div className="grow"/>
       <button className={'save '+status} title="保存项目  Ctrl + S" aria-label="保存项目" onClick={()=>void save().then(ok=>{if(ok)toast((pages?'已保存至浏览器':'已保存至本机'))})}>
@@ -283,7 +282,6 @@ function Workspace({initial,file,home}:Session & {home:(id:string,file?:File)=>v
       </aside>
       <section className="card editor">
         <div className="section-title"><h1>字幕校对</h1>
-          <div className="languages">中文 <span>→</span> 日语</div>
           <div className="progress" aria-label="确认进度"><i style={{width:100*done/p.cues.length+'%'}}/></div>
           <code>已确认 {done} / {p.cues.length}</code>
         </div>
@@ -321,6 +319,7 @@ function Workspace({initial,file,home}:Session & {home:(id:string,file?:File)=>v
     {panel==='import' && <ImportDialog close={close} open={load} current={media ? clip.current : undefined}/>}
     {panel==='recognition' && p.asr && <RecognitionLog initial={p.initialSegments} cues={p.cues} run={p.asr} close={close}/>}
     {panel==='export' && <ExportDialog close={close} project={p} media={media} file={clip.current} attach={attach}
+      changeStyle={captionStyle=>update({...current.current,captionStyle})}
       warnings={groups[1].length} jump={i=>{close();setFilter(0);select(i)}} done={toast} remember={lastExport=>update({...current.current,lastExport})}/>}
     {panel && ['time','source','exception','rename'].includes(panel) &&
       <ChangeDialog p={p} close={close} type={panel as 'time'|'source'|'exception'|'rename'}

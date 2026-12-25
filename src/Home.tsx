@@ -13,7 +13,7 @@ const steps = [
   {icon:AudioLines, title:'导入素材', body:'选一个有普通话人声的 MP4，点击「开始本地转写」。如果已有中文 SRT，单独导入或和视频一起拖入即可沿用时间码。', tip:'进入校对后，先回听原声，点「修改原文」纠正识别错误。'},
   {icon:Languages, title:'AI 翻译', body:pages?'在「模型状态」或「AI 翻译」中选择服务商，核对模型和接口，填入对应的 API Key 并点击「本次启用」。在校对台设置口吻与术语后，预览要发送的文本。':'打开「AI 翻译」，在「口吻与术语」里设置敬体或常体，约定人名和专有名词。选好翻译范围后，先预览要发送的文本。', tip:'确认发送后才会调用模型，在线服务可能收费。也可以直接在日语框里手填。'},
   {icon:SpellCheck, title:'双语校对', body:'点时间码定位原片，筛选「有疑点」逐句查看原因。点击日语直接修改，译文会自动锁定，批量翻译会跳过锁定的句子。', tip:'点击「调整断句」可拆分或合并，选择「联合重译」可同时查看相邻两句。按 Ctrl + Enter 确认并继续。'},
-  {icon:Clapperboard, title:'导出成片', body:'补全译文后点「导出」，选择日语单语或中日双语。MP4 将字幕压入画面并保留原声，SRT 可导入其他剪辑工具。', tip:'导出视频需要关联原片。项目只在本机保存字幕和编辑记录，重新打开时可再次选择原片。'},
+  {icon:Clapperboard, title:'导出成片', body:'选择「导出」和字幕语言。MP4 可调整字号、颜色、位置、描边和底色，切换前后句检查效果。视频保留原声，SRT 仅保存文本和时间码。', tip:'导出视频需要关联原片。项目只在本机保存字幕和编辑记录，重新打开时可再次选择原片。'},
 ]
 
 export function Guide({start,close,begin}:{start:number; close:()=>void; begin?:()=>void}) {
@@ -84,7 +84,6 @@ export function Home({open,warning}:Props){
   }
   function begin(){setGuide(undefined);setFiles([])}
   function demo(){
-    if(practice)return select(practice.id)
     const project=sample()
     localStorage.setItem('framelingo.practice',project.id)
     return open(project)
@@ -107,7 +106,6 @@ export function Home({open,warning}:Props){
         <div className="scenery">
           <img src={asset('coast.png')}  alt="海边列车插画，演示字幕样式" draggable="false"/>
           <div role="group" aria-label="字幕样式示例" className="switch-caps">
-            <span>样式预览</span>
             <button aria-pressed={!dual} onClick={()=>setDual(false)}>日语单语</button>
             <button aria-pressed={dual} onClick={()=>setDual(true)}>中日双语</button>
           </div>
@@ -117,22 +115,16 @@ export function Home({open,warning}:Props){
         </div>
         <div className="hero-copy">
           <h1>给中文视频配上<em>日语字幕</em></h1>
-          <p>保留原声，导出带字幕的 MP4 或独立 SRT 文件。</p>
+          <p>保留原声，导出字幕视频或独立 SRT 文件。</p>
           <div className="start-actions">
             <button className="primary" onClick={begin} disabled={loading}><Upload/>导入视频 / 字幕</button>
-            <button className="outline" onClick={demo} disabled={loading}><Play/>{practice?'继续示例':'体验示例'}</button>
+            {!practice && <button className="outline" onClick={demo} disabled={loading||!projects} title="手冲咖啡入门 · 无需配置模型"><Play/>体验示例</button>}
           </div>
-          <small>也可直接拖入 MP4 视频或中文 SRT 字幕</small>
+          <small>支持拖入 MP4 视频或中文 SRT 字幕</small>
         </div>
       </section>
-      <ProjectList catalog={catalog} select={select} warning={warning} loading={loading} practice={
-          <div className="first-try">
-            <img alt="" src={asset('demo.png')} />
-            <div><b>手冲咖啡入门 <em>无声示例</em></b><small>试着找出两处数字错误，体验字幕校对与导出。</small></div>
-            <button className="outline" onClick={demo}>开始练习<ArrowRight/></button>
-          </div>
-      }/>
-      <div className="local-hint"><ShieldCheck/>{pages?'项目仅保存在此浏览器，清除站点数据会删除项目。原片不上传，AI 翻译需确认发送。':'音视频留在本机，AI 翻译仅在你确认后发送文本。'}</div>
+      <ProjectList catalog={catalog} select={select} warning={warning} loading={loading}/>
+      <div className="local-hint"><ShieldCheck/>{pages?'项目仅保存在此浏览器，清除站点数据会删除项目。原片不上传。':'音视频留在本机，AI 翻译仅在你确认后发送文本。'}</div>
     </div>
     {drag && <div className="drag-target"><Upload/>松开以导入 MP4 或中文 SRT</div>}
     {guide!==undefined && <Guide start={guide} close={()=>setGuide(undefined)} begin={begin}/>}
