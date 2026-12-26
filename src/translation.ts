@@ -20,7 +20,7 @@ export type Attempt = Omit<Attribution,'stale'|'strategy'|'contextIds'> & Usage 
 }
 export type Service = {
   model:string; configured:boolean; local:boolean; endpoint:string; prompt:string
-  inputRate?:number; outputRate?:number; providerName?:string
+  inputRate?:number; outputRate?:number; providerName?:string; storageError?:boolean
 }
 export type Item = {members?:{cueId:string;number:number}[]; cueId:string; partnerId?:string; number:number; body:{model:string; messages:{role:string;content:string}[]}}
 export type Preview = Service & {batch:string|null; items:Item[]}
@@ -38,6 +38,7 @@ const failures:Record<string,string>={
 export const why = (reason:string) => failures[reason] || '没有可用结果'
 
 export function termMatches(zh:string, terms:Term[]) {
+  if(!terms.length)return []
   const sorted=[...terms].sort((a,b)=>Array.from(b.zh).length-Array.from(a.zh).length)
   const matches=new Set<Term>()
   for(let i=0; i<zh.length;){

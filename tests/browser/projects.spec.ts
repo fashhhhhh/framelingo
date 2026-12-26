@@ -20,6 +20,7 @@ test('named copy, rename, filter, reversible delete and permanent removal',async
   await p.locator('.translation textarea').fill('手動で変更した文。')
   await button(p,'确认并继续').click()
   await button(p,'返回项目首页').click()
+  await button(p,'项目库').click()
   await button(p,'重命名 管理测试').click()
   await p.getByLabel('项目名称').fill('   ')
   await expect(button(p,'保存名称')).toBeDisabled()
@@ -77,6 +78,7 @@ test('manage active project without losing unsaved text or resurrecting a deleti
   await expect(p.locator('.hero')).toBeVisible()
   await p.goto(url)
   await expect(p.getByRole('alert')).toContainText('移入回收站')
+  await button(p,'项目库').click()
   await trash(p).click()
   await button(p,'恢复项目 当前项目改名').click()
   await button(p,'恢复项目').click()
@@ -88,6 +90,7 @@ test('manage active project without losing unsaved text or resurrecting a deleti
 test('narrow project actions including a stale deletion confirmation',async({page:p,context})=>{
   const url=await create(p,'跨窗口')
   await button(p,'返回项目首页').click()
+  await button(p,'项目库').click()
   await p.setViewportSize({width:390,height:844})
   const second=await context.newPage()
   await second.goto(url)

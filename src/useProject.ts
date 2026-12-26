@@ -1,10 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { id, message, request, send, type Project } from './model'
 import { resume } from './translation'
 
+export const practiceKey='framelingo.practice'
 export const lastKey = 'framelingo.current'
 export async function fetchProject(key:string):Promise<Project> {
-  return resume(await (await request('projects/'+encodeURIComponent(key))).json())
+  const project:Project=await (await request('projects/'+encodeURIComponent(key))).json()
+  if(project.asr){
+    // Older recordings may still have a traditional Chinese baseline.
+    const converter=await import('./simplify').catch(()=>null)
+    if(converter)project.cues=converter.transcript(project.cues)
+  }
+  return resume(project)
 }
 
 // Only one disk write in flight. Edits made meanwhile are coalesced into the next snapshot.
@@ -17,15 +24,7 @@ export function useProject(initial: Project) {
   const [status, setStatus] = useState<'dirty'|'saving'|'saved'|'error'>(dirty.current ? 'dirty' : 'saved')
   const [error, setError] = useState('')
   const timer = useRef(0)
-  function update(next: Project) {
-    current.current = next
-    show(next)
-    dirty.current = true
-    if (!inflight.current) setStatus('dirty')
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(save, 360)
-  }
-  function save(): Promise<boolean> {
+  const save=useCallback(():Promise<boolean>=>{
     window.clearTimeout(timer.current)
     if (inflight.current) return inflight.current
     if (!dirty.current) return Promise.resolve(true)
@@ -51,9 +50,16 @@ export function useProject(initial: Project) {
       }
     })()
     return inflight.current
-  }
+  },[])
+  const update=useCallback((next:Project)=>{
+    current.current = next
+    show(next)
+    dirty.current = true
+    if (!inflight.current) setStatus('dirty')
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(save, 360)
+  },[save])
   async function open(next: Project, copy = false) {
-    next=resume(next)
     if (!copy && !await save()) return false
     if (copy) {
       if (inflight.current) await inflight.current

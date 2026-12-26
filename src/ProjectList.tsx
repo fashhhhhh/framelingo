@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUpDown, Check, Clapperboard, Copy, Ellipsis, FileText, FolderOpen, ListFilter, Pencil, RotateCcw, Search, Trash2, X } from 'lucide-react'
 import { asset } from './runtime'
 import { clock, message, request, type Summary } from './model'
-import { lastKey } from './useProject'
+import { lastKey, practiceKey } from './useProject'
 import { Modal } from './Modal'
 
-export function useCatalog(){
+export function useCatalog(includeTrash=true){
   const [projects,setProjects]=useState<Summary[]>()
   const [trash,setTrash]=useState<Summary[]>([])
   const [error,setError]=useState('')
@@ -14,7 +14,8 @@ export function useCatalog(){
     const token=++generation.current
     setError('')
     try{
-      const [active,deleted]=await Promise.all(['projects','trash'].map(async path=>(await request(path)).json()))
+      const list=async(path:string):Promise<Summary[]> => (await request(path)).json()
+      const [active,deleted]=await Promise.all([list('projects'),includeTrash?list('trash'):[]])
       if(token===generation.current){setProjects(active);setTrash(deleted)}
     }catch(e){if(token===generation.current)setError(message(e))}
   }
@@ -22,14 +23,14 @@ export function useCatalog(){
     void refresh()
     window.addEventListener('focus',refresh)
     return ()=>{generation.current++;window.removeEventListener('focus',refresh)}
-  },[])
+  },[includeTrash])
   return {projects,trash,error,setError,refresh}
 }
 
 type Editor={id:string; revision:number; renamed:(name:string,revision:number)=>void; leave:()=>void}
 type Props={
   catalog:ReturnType<typeof useCatalog>; select:(id:string)=>void; loading?:boolean
-  editor?:Editor; warning?:string
+  editor?:Editor
 }
 const labels={rename:'重命名',copy:'创建副本',trash:'删除项目',restore:'恢复项目',purge:'永久删除'}
 type Action=keyof typeof labels
@@ -83,13 +84,12 @@ function ConfirmAction({choice,projects,close,submit}:{choice:Choice;projects:Su
   </Modal>
 }
 
-function Item({item:p,deleted,editor,disabled,select,choose}:{
-  item:Summary;deleted:boolean;editor?:Editor;disabled?:boolean;select:(id:string)=>void;choose:(c:Choice)=>void
+function Item({item:p,deleted,editor,last,disabled,select,choose}:{
+  item:Summary;deleted:boolean;editor?:Editor;last:boolean;disabled?:boolean;select:(id:string)=>void;choose:(c:Choice)=>void
 }){
   const [expanded,setExpanded]=useState(false)
   const actions:Action[]=deleted?['restore','purge']:['rename','copy','trash']
   const current=p.id===editor?.id
-  const last=!editor && !deleted && localStorage.getItem(lastKey)===p.id
   const status=stage(p)
   const Body=deleted?'div':'button'
   return <div className={'project-line'+(expanded?' expanded':'')}>
@@ -119,18 +119,18 @@ function Item({item:p,deleted,editor,disabled,select,choose}:{
   </div>
 }
 
-export function ProjectList({catalog,select,loading,editor,warning}:Props){
+export function ProjectList({catalog,select,loading,editor}:Props){
   const {projects,trash,error,refresh}=catalog
   const [deleted,setDeleted]=useState(false)
   const [query,setQuery]=useState('')
   const [filter,setFilter]=useState('')
   const [sort,setSort]=useState('')
   const [choice,choose]=useState<Choice>()
-  const [notice,setNotice]=useState(warning)
   const [success,setSuccess]=useState('')
   const source=deleted?trash:projects
   const last=localStorage.getItem(lastKey)
-  const matching=source?.filter(p=>(!filter||(!p.error&&stage(p)===filter))&&p.name.toLowerCase().includes(query.toLowerCase().trim()))
+  const search=query.toLowerCase().trim()
+  const matching=source?.filter(p=>(!filter||(!p.error&&stage(p)===filter))&&p.name.toLowerCase().includes(search))
   if(sort==='name')matching?.sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true}))
   if(!sort&&!deleted&&!editor)matching?.sort((a,b)=>Number(b.id===last)-Number(a.id===last))
   function reset(){setQuery('');setFilter('')}
@@ -150,7 +150,7 @@ export function ProjectList({catalog,select,loading,editor,warning}:Props){
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
     })).json()
     if((action==='trash'||action==='purge')&&last===item.id)localStorage.removeItem(lastKey)
-    if(action==='purge'&&localStorage.getItem('framelingo.practice')===item.id)localStorage.removeItem('framelingo.practice')
+    if((action==='trash'||action==='purge')&&localStorage.getItem(practiceKey)===item.id)localStorage.removeItem(practiceKey)
     if(active && action==='rename')editor.renamed(name,result.revision)
     if(active && (action==='trash'||deleted)){editor.leave();return}
     choose(undefined)
@@ -158,10 +158,9 @@ export function ProjectList({catalog,select,loading,editor,warning}:Props){
     setSuccess({copy:'已创建副本',rename:'项目已重命名',trash:'已移入回收站',restore:'已恢复到项目列表',purge:'已永久删除'}[action])
     await refresh()
   }
-  if(!editor&&!deleted&&!projects?.length&&!trash.length&&!error&&!notice&&!success)return null
   return <section className="project-manager" aria-label="项目管理">
     <div className="manager-head">
-      <h2>{deleted?'回收站':editor?'全部项目':'最近项目'}{source&&<small>{source.length}</small>}</h2>
+      <h2>{deleted?'回收站':editor?'全部项目':'项目库'}{source&&<small>{source.length}</small>}</h2>
       <button className="trash-link" onClick={switchList}>{deleted?<><FolderOpen/>返回项目</>:<><Trash2/>回收站{trash.length>0?' ('+trash.length+')':''}</>}</button>
       {!!source?.length&&<div className="library-filters">
         <label><ListFilter/><select aria-label="筛选状态" value={filter} onChange={e=>setFilter(e.target.value)}>
@@ -175,12 +174,12 @@ export function ProjectList({catalog,select,loading,editor,warning}:Props){
       </div>}
     </div>
     {deleted&&<p className="trash-note">回收站不会自动清空。永久删除只影响项目记录，原素材与导出文件都会保留。</p>}
-    {(error||notice)&&<div className="recent-error" role="alert">{error||notice}<button onClick={()=>{setNotice(undefined);void refresh()}}>刷新列表</button></div>}
+    {error&&<div className="recent-error" role="alert">{error}<button onClick={refresh}>刷新列表</button></div>}
     {success&&<div className="manage-result" role="status"><Check/>{success}<button aria-label="隐藏提示" onClick={()=>setSuccess('')}><X/></button></div>}
     {!projects ? !error&&<p>读取项目中…</p>:
       <div className="recent-list">
         {!!source?.length&&<div className="recent-labels"><span>项目名称</span><span>状态</span><span>确认进度</span><span>{deleted?'删除时间':'最近修改'}</span><span>操作</span></div>}
-        {matching?.map(p=><Item key={p.id} item={p} deleted={deleted} editor={editor} disabled={loading} select={select} choose={choose}/>)}
+        {matching?.map(p=><Item key={p.id} item={p} last={!editor && last===p.id} deleted={deleted} editor={editor} disabled={loading} select={select} choose={choose}/>)}
         {!matching?.length&&<div className="no-results"><FolderOpen/>{!source?.length?(deleted?'回收站为空':'暂无项目'):
           <>没有匹配的项目<button onClick={reset}><X/>{filter?'清空筛选':'清空搜索'}</button></>}</div>}
       </div>}

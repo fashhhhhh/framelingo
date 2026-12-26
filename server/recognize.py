@@ -35,9 +35,15 @@ def split_result(text, tokens, timestamps, offset, start, end):
         if t < start + 750 or t > end - 650:
             continue
         sentence = "".join(parts[first:i]).strip()
-        if (sentence.endswith(("。", "！", "？", "!", "?", "；"))
-                or (len(sentence) >= 10 and sentence.endswith(("，", "、", ",", "：")))
-                or (t - start > 5700 or len(sentence) >= 24)):
+        comma = (sentence.endswith(("，", "、", ",", "："))
+                 and (len(sentence) >= 10 or (len(sentence) >= 6 and end - t >= 1200
+                      and len("".join(parts[first:]).strip()) > 24)))
+        punctuation = sentence.endswith(("。", "！", "？", "!", "?", "；")) or comma
+        # Allow a short tail to finish the word or reach the next punctuation mark.
+        long_phrase = ((t - start > 5700 or len(sentence) >= 24)
+                       and end - t >= 1200
+                       and not re.search(r"[。！？!?；，、,：]", "".join(parts[i:i+3])))
+        if punctuation or long_phrase:
             if (not re.search(r"\w", sentence) or not re.search(r"\w", parts[i])
                     or (parts[i-1][-1:].isascii() and parts[i-1][-1:].isalnum()
                         and parts[i][:1].isascii() and parts[i][:1].isalnum())):
@@ -55,7 +61,7 @@ def recognize(path):
 
     cfg = sherpa.VadModelConfig()
     cfg.silero_vad.model = "silero_vad.onnx"
-    cfg.silero_vad.min_silence_duration = 0.46
+    cfg.silero_vad.min_silence_duration = 0.55
     cfg.silero_vad.max_speech_duration = 16
     cfg.silero_vad.min_speech_duration = 0.2
     vad = sherpa.VoiceActivityDetector(cfg, buffer_size_in_seconds=60)
@@ -65,6 +71,7 @@ def recognize(path):
     load_ms = elapsed(begin)
     begin = perf_counter()
     cues = []
+    phrases = []
     with wave.open(str(path), "rb") as audio:
         frames = audio.getnframes()
         duration = round(frames * 1000 / RATE)
@@ -93,13 +100,15 @@ def recognize(path):
                 offset = round(left * 1000 / RATE)
                 start = max(cues[-1]["end"] if cues else 0, offset)
                 end = round(right * 1000 / RATE)
-                if r.event in ("", "<|Speech|>"):
+                if r.event in ("", "<|Speech|>") and re.search(r"\w", r.text) and end > start:
+                    phrases.append(dict(start=start, end=end, text=r.text.strip(), offset=offset,
+                                        tokens=r.tokens, timestamps=r.timestamps))
                     cues.extend(split_result(r.text, r.tokens, r.timestamps, offset, start, end))
             percent = (pos + CHUNK) * 100 // frames
             if percent != last:
                 last = percent
                 emit(percent=min(percent, 100), count=len(cues))
-    emit(cues=cues, audioMs=duration, loadMs=load_ms, recognitionMs=elapsed(begin),
+    emit(cues=cues, phrases=phrases, audioMs=duration, loadMs=load_ms, recognitionMs=elapsed(begin),
          engine="sherpa-onnx " + sherpa.__version__)
 
 

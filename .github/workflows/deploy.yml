@@ -27,8 +27,8 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - uses: actions/cache@v4
         with:
-          path: tmp/verified-assets/whisper-tiny
-          key: whisper-${{ hashFiles('tools/web-assets.mjs') }}
+          path: tmp/verified-assets/sensevoice
+          key: sensevoice-${{ hashFiles('tools/web-assets.mjs') }}
       - run: npm run build:pages
       - run: npm run test:pages
       - uses: actions/upload-pages-artifact@v4

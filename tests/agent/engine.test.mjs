@@ -8,8 +8,10 @@ const {begin,advance,payload,validJob,planTask}=await server.ssrLoadModule('/src
 const {resolve,shortcut}=await server.ssrLoadModule('/src/agent/scope.ts')
 const {parseAction}=await server.ssrLoadModule('/src/agent/protocol.ts')
 const {numeric,checkCandidate}=await server.ssrLoadModule('/src/agent/quality.ts')
-const {sample,edit,checks}=await server.ssrLoadModule('/src/model.ts')
+const {sample,edit,checks,cueLookup}=await server.ssrLoadModule('/src/model.ts')
 const {undo,maxCalls}=await server.ssrLoadModule('/src/agent/records.ts')
+const {splitSpeech,initialCues,cleanSource,sourcePlan,applySource}=await server.ssrLoadModule('/src/sourceCaptions.ts')
+const {soundChecks}=await server.ssrLoadModule('/src/agent/sourceSounds.ts')
 await server.close()
 const {cases}=JSON.parse(await readFile(new URL('./cases.json',import.meta.url),'utf8'))
 function fixture(n){
@@ -204,4 +206,46 @@ test('natural scopes, read-only questions and direct workspace shortcuts',()=>{
   assert.equal(shortcut('全部翻译',{from:3,to:9}),undefined)
   assert.equal(shortcut('转为简体'),'simplify')
   assert.equal(shortcut('导出字幕'),'export')
+})
+
+test('timeline lookup keeps the earliest equal start and resumes longer overlapping cues',()=>{
+  const at=cueLookup([{start:10,end:90},{start:12,end:15},{start:12,end:24},{start:100,end:105}])
+  assert.deepEqual([10,12,15,24,89,90,100,105,0].map(at),[0,1,2,0,0,-1,3,-1,-1])
+  assert.equal(cueLookup([])(0),-1)
+})
+
+test('Chinese display punctuation is removed without changing quantities or word timing',()=>{
+  assert.equal(cleanSource('“早上09:30，涨幅3.5%！”'),'早上09:30涨幅3.5%')
+  assert.equal(cleanSource('售价1,200元；室外-5℃。'),'售价1,200元室外-5℃')
+  const text='上海虹桥至湖州站最快55分钟可达轨道上的长三角再添新动脉。'
+  const tokens=Array.from(text)
+  const timestamps=tokens.map((_,i)=>.1+i*.2+(i>=16?.5:0))
+  const cues=initialCues([{start:0,end:6600,text,tokens,timestamps}],6600)
+  assert.deepEqual(cues.map(c=>c.zh),['上海虹桥至湖州站最快55分钟可达','轨道上的长三角再添新动脉'])
+  assert.equal(cues[0].end,3710)
+  assert.equal(cues[1].start,cues[0].end)
+  assert.equal(cues[1].original.rawZh,cues[1].zh+'。')
+  assert.equal(cues[1].end,6600)
+  const long='中国第三大淡水湖太湖南岸开往两山理念诞生地国家生态日起源地湖州。'
+  assert.deepEqual(splitSpeech({start:0,end:6446,text:long}).map(c=>c.zh),
+    ['中国第三大淡水湖太湖南岸','开往两山理念诞生地','国家生态日起源地湖州'])
+})
+test('source optimization leaves corrections, long gaps and protected lines alone',()=>{
+  const checks=soundChecks({cues:[{zh:'串成纹旅项链'},{zh:'为沿线文旅产业高质量发展'}]})
+  assert.deepEqual(checks.get('纹旅'),{other:'文旅',where:'第 2 句'})
+  assert.equal(soundChecks({cues:[{zh:'串成纹旅项链'}]}).size,0)
+  const p=sample()
+  const make=(zh,start)=>({...p.cues[0],id:crypto.randomUUID(),zh,start,end:start+1500,source:'empty',ja:'',locked:false,confirmed:false})
+  p.cues=[make('第一句，',0),make('第二句。',3500),{...make('改过。',5000),original:{zh:'原文。',start:5000,end:6500}},...p.cues.slice(3)]
+  p.selected=1
+  const plan=sourcePlan(p)
+  assert.equal(plan.groups.length,2)
+  const after=applySource(p,plan.groups)
+  assert.deepEqual(after.cues.slice(2),p.cues.slice(2))
+  assert.equal(after.cues[0].end,1500)
+  assert.equal(after.cues[1].start,3500)
+  assert.equal(after.cues[1].zh,'第二句')
+  assert.equal(p.cues[1].zh,'第二句。')
+  assert.equal(shortcut('帮我优化原字幕'),'optimize')
+  assert.equal(shortcut('先别优化原字幕'),undefined)
 })

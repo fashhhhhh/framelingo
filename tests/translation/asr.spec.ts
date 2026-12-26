@@ -45,7 +45,7 @@ test('local ASR, original and revision, mock authorization, playback, export and
   const modified='测试文本，'+cue.zh
   await page.getByLabel('中文原文',{exact:true}).fill(modified)
   await btn(page,'确定').click()
-  await btn(page,'项目记录').click()
+  await btn(page,'项目工具').click()
   await btn(page,'转写记录').click()
   await expect(page.locator('.asr-stats')).toContainText('与原文不同1 句')
   await page.screenshot({path:'tmp/m3-stats.png'})

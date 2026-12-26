@@ -4,6 +4,7 @@ import { pages } from './runtime'
 import { Modal } from './Modal'
 import { type Cue, type Project, type Recognition, clock, create, id, message, request } from './model'
 import './import.css'
+import { initialCues, type Speech } from './sourceCaptions'
 
 type Props = { close:()=>void; open:(p:Project, media?:File)=>Promise<boolean>; current?:File; initialFiles?:File[] }
 type Preview = { cues:Cue[]; duplicate?:boolean; asr?:Recognition }
@@ -35,9 +36,6 @@ export function RecognitionLog({cues,run,close,initial}:{initial?:Project['initi
       ['识别分段',segments+' 句'],['与原文不同',texts+' 句'],['时间已调整',timings+' 句']].map(([k,v])=>
       <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     {initial && <p>原稿有 {resegmented} 句已重新断句，不计入逐句文字和时间改动。</p>}
-    <p>统计包含繁简转换。可在「修改原文」中核对转写原文。</p>
-    <p>提取音轨 {run.extractMs} 毫秒，加载模型 {run.loadMs} 毫秒，识别与分段 {run.recognitionMs} 毫秒。总耗时还包括读取文件和启动进程。</p>
-    <p>改动按当前稿与识别原稿的差异逐句统计，恢复原稿后不再计入。统计文件不含文件名、字幕和音视频。</p>
     <div className="actions end"><button onClick={close}>返回校对</button>
       <button className="primary" onClick={download}><Download/>导出转写统计</button></div>
   </Modal>
@@ -87,10 +85,18 @@ export function ImportDialog({close,open,current,initialFiles}:Props) {
   const speech=!!media && !srt
   useEffect(()=>{
     if(initialFiles?.length)drop(initialFiles)
-    request('asr/status').then(r=>r.json()).then(setStatus).catch(e=>
-      setStatus({ready:false,reason:message(e),model:'',device:''}))
     return ()=>active.current?.abort()
   },[])
+  useEffect(()=>{
+    if(!speech)return
+    let live=true
+    request('asr/status').then(r=>r.json()).then(result=>{
+      if(live)setStatus(result)
+    }).catch(e=>{
+      if(live)setStatus({ready:false,reason:message(e),model:'',device:''})
+    })
+    return ()=>{live=false}
+  },[speech])
   function chooseMedia(f?:File) {
     if(busy)return
     setMedia(f)
@@ -121,56 +127,52 @@ export function ImportDialog({close,open,current,initialFiles}:Props) {
     if(movie)chooseMedia(movie)
     if(sub)void inspect(sub)
   }
-  async function showTranscript(result:Preview,signal:AbortSignal){
-    const {simplified}=await import('./simplify')
-    if(!signal.aborted)setPreview({...result,cues:simplified(result.cues)})
-  }
   async function recognize(){
     if(!media || !video?.duration || !status?.ready || busy || srt)return
     const controller=new AbortController()
     active.current=controller
-    const signal=controller.signal
-    if(pages){
-      setError('')
-      setProgress({phase:'reading',percent:0,count:0})
-      try{
-        const {transcribe}=await import('./web/recognize')
-        const result=await transcribe(media,video.duration,signal,setProgress)
-        await showTranscript(result,signal)
-      }catch(e){if(!signal.aborted)setError(message(e))}
-      finally{active.current=null;setProgress(undefined)}
-      return
+    const {signal}=controller
+    setError('')
+    setProgress({phase:'reading',percent:0,count:0})
+    try{
+      const result=pages
+        ? await (await import('./web/recognize')).transcribe(media,video.duration,signal,setProgress)
+        : await recognizeLocal(media,signal)
+      const {transcript}=await import('./simplify')
+      if(!signal.aborted)setPreview({...result,cues:transcript(result.cues)})
+    }catch(e){
+      if(!signal.aborted)setError(message(e))
+    }finally{
+      active.current=null
+      setProgress(undefined)
     }
+  }
+  async function recognizeLocal(file:File,signal:AbortSignal):Promise<Preview>{
     const path='asr/jobs/'+id()
     let cleanup:Promise<unknown> | undefined
     signal.addEventListener('abort',()=>{
       cleanup=request(path,{method:'DELETE',keepalive:true}).catch(()=>{})
     },{once:true})
-    setError('')
-    setProgress({phase:'reading',percent:0,count:0})
     let poll=0
     const update=async()=>{
       try{
         const value=await (await request(path,{signal})).json()
-        if(active.current===controller && !signal.aborted)setProgress(value)
+        if(active.current?.signal===signal && !signal.aborted)setProgress(value)
       }catch{ /* POST owns all task errors. */ }
-      if(active.current===controller && !signal.aborted)poll=window.setTimeout(update,350)
+      if(active.current?.signal===signal && !signal.aborted)poll=window.setTimeout(update,350)
     }
     poll=window.setTimeout(update,250)
     try{
-      const response=await request(path,{method:'POST',body:media,signal,headers:{'Content-Type':'video/mp4'}})
-      const data:Preview=await response.json()
-      await showTranscript(data,signal)
-    }catch(e){
-      if(!signal.aborted)setError(message(e))
+      const response=await request(path,{method:'POST',body:file,signal,headers:{'Content-Type':'video/mp4'}})
+      const result:Preview & {phrases?:Speech[]}=await response.json()
+      const phrases=result.phrases?.length?result.phrases:result.cues.map(c=>({start:c.start,end:c.end,text:c.zh}))
+      return {asr:result.asr,cues:initialCues(phrases,video!.duration)}
     }finally{
       window.clearTimeout(poll)
       if(cleanup){
         setProgress({phase:'stopping',percent:0,count:0})
         await cleanup
       }
-      active.current=null
-      setProgress(undefined)
     }
   }
   async function enter(){
@@ -187,11 +189,11 @@ export function ImportDialog({close,open,current,initialFiles}:Props) {
     close()
   }
   const cards=[
-    {icon:Film,label:'选择 MP4',name:'MP4 视频',hint:'本地识别中文口播',file:media,accept:'.mp4,video/mp4',choose:chooseMedia},
+    {icon:Film,label:'选择 MP4',name:'MP4 视频',hint:'提取简体中文字幕',file:media,accept:'.mp4,video/mp4',choose:chooseMedia},
     {icon:FileText,label:'选择中文 SRT',name:'中文 SRT',hint:'沿用已有时间码',file:srt,accept:'.srt',choose:inspect},
   ]
   return <Modal title="导入新项目" close={dismiss}>
-    <p>选择或拖入任意一种文件。视频和字幕一起导入时，直接使用已有字幕，跳过语音识别。</p>
+    <p>同时导入视频和 SRT 时，优先使用 SRT。</p>
     <div className="sources" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();drop(Array.from(e.dataTransfer.files))}}>
       {cards.map(({icon:Icon,label,name,hint,file,accept,choose})=><div key={label}>
         <label className={'drop'+(file?' picked':'')}>
@@ -213,15 +215,14 @@ export function ImportDialog({close,open,current,initialFiles}:Props) {
       disabled={busy} onChange={e=>setTitle(e.target.value)}/></label>}
     {progress ? <div className="local-info" role="status"><LoaderCircle className="spin"/><div>
       <b>{phases[progress.phase]}{!pages && ['reading','recognizing'].includes(progress.phase) && ' · '+progress.percent+'%'}</b>
-      <small>{pages?'音视频不会上传。首次加载约 65 MB，识别可能需要几分钟。可随时取消。':progress.phase==='recognizing'?'已分出 '+progress.count+' 句，完成后可校正中文。':'取消或关闭窗口将停止任务并清理临时文件。'}</small>
+      <small>{pages?'音视频不会上传。首次加载约 255 MB，识别可能需要几分钟。可随时取消。':progress.phase==='recognizing'?'已分出 '+progress.count+' 句，完成后可校正中文。':'取消或关闭窗口将停止任务并清理临时文件。'}</small>
     </div></div> : preview ? <div className="local-info" role="status"><Check/><div>
       <b>{preview.asr?'已识别':'已导入'} {preview.cues.length} 句{preview.asr?' · 简体中文 · 用时 '+(preview.asr.totalMs/1000).toFixed(2)+' 秒':''}</b>
       <small>{clock(preview.cues[0].start,true)} 至 {clock(preview.cues.reduce((t,c)=>Math.max(t,c.end),0),true)}</small>
       {preview.duplicate && <div>发现重复序号，将按文件顺序重新编号。</div>}
-      {preview.asr && <small>请先回听并校正中文，再使用 AI 翻译。</small>}
     </div></div> : <div className="local-info"><ShieldCheck/><div>
       <b>{speech && status?.ready ? status.model+' · '+status.device : '音视频仅在本机处理'}</b>
-      <small>{speech&&pages?'首次转写需加载约 65 MB。适合短片，请在识别后回听校正。':speech?'转写后自动清理临时音视频。在线翻译需另行确认。':'转写无需密钥，原片不会发送给翻译模型。'}</small>
+      {speech&&pages&&<small>首次转写需加载约 255 MB。</small>}
     </div></div>}
     {(error || (speech && (video?.error || status?.reason))) && <p role="alert">{error || video?.error || status?.reason}</p>}
     <div className="actions end">{progress ?

@@ -4,19 +4,25 @@ import { markContextChanged } from './translation'
 
 const simplify=Converter({from:'t',to:'cn'})
 
-// Keep the raw ASR transcript in original for comparison and audit.
-export const simplified=(cues:Cue[])=>cues.map(c=>{
-  const zh=simplify(c.zh)
-  return zh===c.zh?c:{...c,zh}
-})
+// Normalize the recognition baseline once. Preserve the raw text and any edits.
+export function transcript(cues:Cue[]){
+  return cues.map(c=>{
+    const original=c.original
+    if(!original)return c
+    const zh=simplify(original.zh)
+    if(zh===original.zh)return c
+    return {...c,zh:c.zh===original.zh?zh:c.zh,original:{...original,rawZh:original.rawZh??original.zh,zh}}
+  })
+}
 
 export function simplifiedCopy(p:Project){
-  const cues=simplified(p.cues)
+  const cues=p.cues.slice()
   const changed:number[]=[]
   cues.forEach((c,i)=>{
-    if(c===p.cues[i])return
+    const zh=simplify(c.zh)
+    if(zh===c.zh)return
     changed.push(i)
-    cues[i]={...c,version:c.version+1,confirmed:false,exception:'',changed:!!c.ja.trim()}
+    cues[i]={...c,zh,version:c.version+1,confirmed:false,exception:'',changed:!!c.ja.trim()}
   })
   for(const i of changed)markContextChanged(cues,i)
   const key=id()

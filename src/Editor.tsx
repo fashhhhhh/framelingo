@@ -1,28 +1,19 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, CheckCheck, CircleAlert, CircleCheck, Clock3, LockKeyhole, LockKeyholeOpen, Pencil, RotateCcw, Sparkles } from 'lucide-react'
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Check, CheckCheck, CircleAlert, Clock3, LockKeyhole, LockKeyholeOpen, RotateCcw, Sparkles } from 'lucide-react'
 import { Modal } from './Modal'
 import { why, type Attempt } from './translation'
 import { type Cue, type Issue, type Project, clock, missing, pad, readTime, numbers } from './model'
 
-export function Inspection({p, issues, edit, accept, children}: {
-  children: ReactNode
-  p:Project; issues:Issue[]; edit:()=>void; accept:()=>void
+export function Inspection({cue,issues,accept,children}:{
+  cue:Cue; issues:Issue[]; accept:()=>void; children:ReactNode
 }) {
-  const c = p.cues[p.selected]
-  return <section className="card inspect">
-    <div className="section-title"><h2>本句检查</h2><code>第 {pad(p.selected+1)} 句</code></div>
-    {missing(c) ? <div className="notice"><CircleAlert/><div><b>需要补全字幕</b>
-      <div>{!c.zh.trim()?'请先补充中文原文。':!c.ja.trim()?'填写日语译文后，可检查数字是否一致。':'请移除空白行或时间分隔符。'}</div></div></div>
-      : issues.length && !c.exception ? issues.map(item=><div className="notice" key={item.title}>
-        <CircleAlert/><div><b>{item.title}</b><div>{item.text}</div></div></div>) :
-      <div className="notice ok"><CircleCheck/><div><b>{c.exception?'已接受本句例外':c.confirmed?'已人工确认':'未发现规则疑点'}</b>
-        <div>{c.exception || '请结合原片核对语义、称谓和日语表达。'}</div></div></div>}
-    <div className="inspect-foot">
-      <span title={c.ai?.model}>{c.source==='rule'?'助手 · 本地纠正':c.ai?.strategy==='agent'?'助手 · 模型改写':c.source==='sample'?'原始译文':c.source==='manual'?'人工编辑':c.source==='ai'?'AI · '+(c.ai?.strategy==='B'?'参考上下文':'独立翻译'):'待翻译'}</span>
-      <button onClick={edit}><Pencil/>修改原文</button>
-      {!!issues.length && !missing(c) && <button onClick={accept}>{c.exception?'撤销例外':'接受例外'}</button>}
-    </div>
-    {children}
+  return <section className="card inspect" aria-label="字幕工具">
+    <div className="review-bar">{children}</div>
+    {!!issues.length && <div className="issues">
+      {cue.exception ? <span>{cue.exception}</span> : issues.map(item=>
+        <div key={item.title}><CircleAlert/><span><b>{item.title}</b>　{item.text}</span></div>)}
+      {!missing(cue) && <button onClick={accept}>{cue.exception?'撤销例外':'接受例外'}</button>}
+    </div>}
   </section>
 }
 
@@ -58,10 +49,10 @@ export function ChangeDialog({p, type, close, apply}:{
     }
   }
   return <Modal title={titles[type]} close={close}>
-    {type==='source' && <><p>修改中文后会保留日语译文，并提示重新复核。</p>
+    {type==='source' && <><p>修改后保留日译，需重新核对。</p>
       {c.original && <div className="original"><small>识别原稿　{clock(c.original.start,true)} → {clock(c.original.end,true)}</small>
         <div>{c.original.zh}</div>
-        {p.asr && <small>{p.asr.model} · {p.asr.device}　共 {p.cues.length} 句，已改 {p.cues.filter(x=>x.original && x.original.zh!==x.zh).length} 句</small>}
+        {c.original.rawZh && <details><summary>原始识别结果</summary>{c.original.rawZh}</details>}
       </div>}
       <textarea rows={4} autoFocus aria-label="中文原文" value={zh} onChange={e=>setZh(e.target.value)}/></>}
     {type==='time' && <><p>格式为 分:秒.毫秒 或 时:分:秒.毫秒，修改只影响本句。</p>
@@ -88,13 +79,18 @@ function Japanese({c, flag}:{c:Cue; flag:boolean}) {
   })
 }
 
-type RowProps = {
-  c:Cue; i:number; active:boolean; playing:boolean; flagged:boolean; focus:boolean
-  choose:(typing:boolean)=>void; time:()=>void; patch:(d:Partial<Cue>)=>void; confirm:()=>void
-  onTyping:(state:boolean)=>void
-  translate:()=>void; busy:boolean; failure?:Attempt
+type RowControls = {
+  focus:boolean; busy:boolean; time:()=>void; patch:(d:Partial<Cue>)=>void
+  confirm:()=>void; onTyping:(state:boolean)=>void; translate:()=>void
 }
-export function Row({c,i,active,playing,flagged,focus,choose,time,patch,confirm,onTyping,translate,busy,failure}:RowProps) {
+type RowProps = {
+  c:Cue; i:number; playing:boolean; flagged:boolean; failure?:Attempt
+  select:(index:number,text?:boolean,seek?:boolean)=>void; controls?:RowControls
+}
+export const Row=memo(function Row({c,i,playing,flagged,select,controls,failure}:RowProps){
+  const active=!!controls
+  const empty=!c.ja.trim()
+  const focus=controls?.focus
   const area = useRef<HTMLTextAreaElement>(null)
   const [editing,setEditing]=useState(false)
   useLayoutEffect(()=>{
@@ -115,44 +111,46 @@ export function Row({c,i,active,playing,flagged,focus,choose,time,patch,confirm,
     window.addEventListener('resize',fit)
     return ()=>{observer.disconnect();window.removeEventListener('resize',fit)}
   },[c.ja,active,focus,editing])
-  return <article className={'cue '+(active?'selected ':'')+(playing?'playing':'')} data-index={i}
-    onClick={e=>{if(!(e.target as HTMLElement).closest('button,textarea'))choose(false)}}>
-    <button className="timestamp" title="定位到本句" onClick={()=>choose(false)}>
+  return <article className={'cue '+(active?'selected ':empty?'blank ':'')+(playing?'playing':'')} data-index={i}
+    onClick={e=>{if(!(e.target as HTMLElement).closest('button,textarea'))select(i)}}>
+    <button className="timestamp" title="定位到本句" onClick={()=>select(i)}>
       <b>{pad(i+1)}{playing && <i/>}</b><span>{clock(c.start,true)}</span><span>{clock(c.end,true)}</span>
     </button>
     <div className="cue-content">
       <div className="cue-head">
         <div className="chinese">{c.zh}</div>
-        <span className={'status '+(flagged||failure?'warn':c.confirmed?'green':'')} title={failure && why(failure.reason)}>
-          {c.locked && <LockKeyhole/>}{failure?<><CircleAlert/>{failure.state==='interrupted'?'已中断':failure.reason==='skipped'?'未发送':'翻译失败'}</>:flagged?<><CircleAlert/>有疑点</>:c.confirmed?<><Check/>已确认</>:c.ja.trim()?'待确认':'未翻译'}
-        </span>
+        {(flagged||failure||c.confirmed||c.locked) && <span className={'status '+(flagged||failure?'warn':c.confirmed?'green':'')} title={failure && why(failure.reason)}>
+          {c.locked && !c.confirmed && <LockKeyhole/>}{failure?<><CircleAlert/>{failure.state==='interrupted'?'已中断':failure.reason==='skipped'?'未发送':'翻译失败'}</>:flagged?<><CircleAlert/>有疑点</>:c.confirmed?<><Check/>已确认</>:'已锁定'}
+        </span>}
       </div>
-      {active ? <>
+      {controls ? <>
         {failure && <div className="notice">{why(failure.reason)}。可手动编辑或重新预览后重试。</div>}
         <div className="translation">
           <textarea ref={area} lang="ja" aria-label={'第 '+(i+1)+' 句日语'} spellCheck={false}
             rows={1} value={c.ja} className={editing?'':'transparent'} placeholder={editing?'在这里输入日语译文':''}
-            onFocus={()=>{setEditing(true);onTyping(true)}}
-            onBlur={()=>{setEditing(false);onTyping(false)}}
-            onChange={e=>patch({ja:e.target.value})}
+            onFocus={()=>{setEditing(true);controls.onTyping(true)}}
+            onBlur={()=>{setEditing(false);controls.onTyping(false)}}
+            onChange={e=>controls.patch({ja:e.target.value})}
             onKeyDown={e=>{
               if(e.key==='Enter' && e.ctrlKey && !e.nativeEvent.isComposing) {
-                e.preventDefault(); e.currentTarget.blur(); confirm()
+                e.preventDefault(); e.currentTarget.blur(); controls.confirm()
               }
             }}/>
           {!editing && <div className="underlay" lang="ja" aria-hidden="true"><Japanese c={c} flag={flagged}/></div>}
         </div>
         <div className="row-actions">
-          <button disabled={busy} onClick={translate}><Sparkles/>{c.ja.trim()?'单句重译':'翻译本句'}</button>
-          <button onClick={time}><Clock3/>调整时间</button>
-          <button disabled={!c.ja.trim()} onClick={()=>patch({locked:!c.locked})}>{c.locked?<><LockKeyhole/>解锁</>:<><LockKeyholeOpen/>锁定</>}</button>
+          <button disabled={controls.busy} onClick={controls.translate}><Sparkles/>{c.ja.trim()?'单句重译':'翻译本句'}</button>
+          <button onClick={controls.time}><Clock3/>调整时间</button>
+          <button disabled={empty} onClick={()=>controls.patch({locked:!c.locked})}>{c.locked?<><LockKeyhole/>解锁</>:<><LockKeyholeOpen/>锁定</>}</button>
           <button className={c.confirmed?'outline undo':'primary'} title={c.confirmed?'重新打开本句':'Ctrl + Enter'}
-            disabled={missing(c)} onClick={c.confirmed?()=>patch({confirmed:false}):confirm}>
+            disabled={missing(c)} onClick={c.confirmed?()=>controls.patch({confirmed:false}):controls.confirm}>
             {c.confirmed?<><RotateCcw/>撤销确认</>:<><CheckCheck/>确认并继续</>}
           </button>
         </div>
-      </> : <button className="translation-static" lang="ja" onClick={()=>choose(true)}>
-        <Japanese c={c} flag={flagged}/></button>}
+      </> : empty ?
+        <button className="blank-edit" aria-label={'填写第 '+(i+1)+' 句日语'} onClick={()=>select(i,true,false)}>填写日译</button> :
+        <button className="translation-static" lang="ja" onClick={()=>select(i,true,false)}>
+          <Japanese c={c} flag={flagged}/></button>}
     </div>
   </article>
-}
+})

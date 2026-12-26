@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { History, Scissors, Undo2, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, CircleAlert, Download, Focus, FolderOpen, Keyboard, LoaderCircle, Plus, SlidersHorizontal, Languages, X } from 'lucide-react'
+import { History, Scissors, Undo2, ArrowLeft, Pencil, Check, ChevronDown, CircleAlert, Download, Focus, FolderOpen, Keyboard, LoaderCircle, Plus, Languages, X } from 'lucide-react'
 import { applyPreferences, failed } from './translation'
 import { useTranslation } from './useTranslation'
 import { useAgent } from './agent/useAgent'
@@ -10,7 +10,7 @@ import { Compare, ReviewRequest, TranslationPanel, type TranslationEntry } from 
 import { asset, demoVideo, pages } from './runtime'
 import { checks, edit, message, missing, type Cue, type Project } from './model'
 import { fetchProject, useProject } from './useProject'
-import { Home, Guide } from './Home'
+import { Home } from './Home'
 import { Player, type Controls } from './Player'
 import { Projects } from './Files'
 import { ExportDialog } from './ExportDialog'
@@ -21,18 +21,19 @@ import './style.css'
 import './home.css'
 import './studio.css'
 import './projects.css'
+import { SourceReview } from './agent/SourceReview'
 import { Segments } from './Segments'
 import { Review, readability } from './Review'
 import './review.css'
 import './agent/agent.css'
 
 const filters = ['全部','有疑点','未翻译','已确认'] as const
-type Panel = 'simplify'|'library'|'import'|'export'|'source'|'time'|'exception'|'rename'|'help'|'translation'|'recognition'|'guide'|'segments'|'review'|null
+type Panel = 'optimize'|'simplify'|'library'|'import'|'export'|'source'|'time'|'exception'|'rename'|'help'|'translation'|'recognition'|'segments'|'review'|null
 
 type Session={initial:Project; file?:File; starter?:Starter}
-function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:File)=>void}) {
+function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:File,route?:string)=>void}) {
   const {project:p,current,status,error,update,save,open,version,renamed} = useProject(initial)
-  const [records,setRecords]=useState(false)
+  const [toolsOpen,setToolsOpen]=useState(false)
   const [panel, setPanel] = useState<Panel>(null)
   const [entry,setEntry]=useState<TranslationEntry>({tab:'translate'})
   const [filter,setFilter]=useState(0)
@@ -72,8 +73,10 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
   },[p.id,p.name])
   const issues=useMemo(()=>checks(p),[p.cues,p.duration,p.preferences])
   const flagged=useMemo(()=>issues.map((a,i)=>a.length>0 && !p.cues[i].exception),[issues,p.cues])
-  const groups=[p.cues.map((_,i)=>i)]
-  groups.push(groups[0].filter(i=>flagged[i]),groups[0].filter(i=>!p.cues[i].ja.trim()),groups[0].filter(i=>p.cues[i].confirmed))
+  const groups=useMemo(()=>{
+    const all=p.cues.map((_,i)=>i)
+    return [all,all.filter(i=>flagged[i]),all.filter(i=>!p.cues[i].ja.trim()),all.filter(i=>p.cues[i].confirmed)]
+  },[p.cues,flagged])
   const indices=groups[filter]
   const visible=indices.includes(n)?indices:[...indices,n].sort((a,b)=>a-b)
   function toast(text:string) {
@@ -104,17 +107,18 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
   const agent=useAgent({current,update,save},replay,which=>{
     if(which==='translate')translate()
     else if(which==='simplify')void convert()
+    else if(which==='optimize')show('optimize')
     else show('export')
   })
   useEffect(()=>{
     if(starter)agent.setVisible(true)
     if(starter==='digits')agent.submit(digitQuery)
+    if(starter==='optimize')show('optimize')
   },[])
   useEffect(()=>{if(agent.visible)player.current?.pause()},[agent.visible])
   const translating=!!ai.progress || !!ai.choice
   const busy=translating || agent.busy
-  const failures=failed(p)
-  const todo=[...failures.keys()]
+  const failures=useMemo(()=>failed(p),[p.cues,p.attempts])
   function translate(start:TranslationEntry={tab:'translate'}){
     if(busy)return
     setEntry(start)
@@ -132,10 +136,12 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
     if(busy)return
     if(await save()) show('library')
   }
-  async function goHome(){
-    if(busy)return
+  async function goHome(route=''){
+    if(busy)return false
     player.current?.pause()
-    if(await save())home(p.id,media?clip.current:undefined)
+    if(!await save())return false
+    home(p.id,media?clip.current:undefined,route)
+    return true
   }
   useEffect(()=>()=>{ if(media.startsWith('blob:')) URL.revokeObjectURL(media) },[media])
   useLayoutEffect(()=>{
@@ -163,7 +169,7 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
     return ()=>observer.disconnect()
   },[p.id,n,filter,p.cues.length])
 
-  function select(i:number, text=false, seek=true) {
+  const select=useCallback((i:number, text=false, seek=true)=>{
     const value=current.current
     if(!value.cues[i]) return
     setFocus(text)
@@ -173,7 +179,7 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
       typing.current=false
       update({...value,selected:i})
     }
-  }
+  },[update])
   function onTime(i:number, running:boolean) {
     setPlaying(i)
     if(running && follow && !typing.current && !panel && !ai.choice && !filter && i>=0 && current.current.selected!==i) select(i,false,false)
@@ -207,8 +213,7 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
     if(flagged[index]) { show('exception'); return }
     const next=edit(value,index,{confirmed:true,locked:true})
     update(next)
-    const order=[...indices.filter(i=>i>index),...indices.filter(i=>i<index)]
-    const dest=order.find(i=>!next.cues[i].confirmed)
+    const dest=indices.find(i=>i>index && !next.cues[i].confirmed)??indices.find(i=>!next.cues[i].confirmed)
     if(dest!==undefined) select(dest)
     else {
       if(filter!==0) setFilter(0)
@@ -225,14 +230,23 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
     function keydown(e:KeyboardEvent){
       const target=e.target as HTMLElement
       if(panel || ai.choice || ai.approval || e.isComposing) return
-      if(e.ctrlKey && e.key.toLowerCase()==='s'){e.preventDefault();void save().then(ok=>{if(ok)toast((pages?'已保存至浏览器':'已保存至本机'))});return}
+      if(e.ctrlKey && e.key.toLowerCase()==='s'){e.preventDefault();void saveNow();return}
       if(target.closest('textarea,input,select,[contenteditable],dialog,#agent-panel'))return
       if(e.key===' ' && !target.closest('button')){e.preventDefault();player.current?.toggle()}
       if(e.key==='ArrowUp' || e.key==='ArrowDown'){e.preventDefault();select(n+(e.key==='ArrowUp'?-1:1))}
       if(e.key==='Enter' && e.ctrlKey){e.preventDefault();confirm()}
     }
+    async function navigate(){
+      const here='#edit/'+p.id
+      if(location.hash===here)return
+      if(panel || !await goHome(location.hash))history.replaceState(null,'',here)
+    }
     window.addEventListener('keydown',keydown)
-    return ()=>window.removeEventListener('keydown',keydown)
+    window.addEventListener('hashchange',navigate)
+    return ()=>{
+      window.removeEventListener('keydown',keydown)
+      window.removeEventListener('hashchange',navigate)
+    }
   })
   function onDuration(duration:number) {
     const value=current.current
@@ -243,37 +257,21 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
   const saving = status==='dirty'||status==='saving'
   const done=groups[3].length
   const nextIssue=groups[1].find(i=>i>n)??groups[1].find(i=>i!==n)
-  const firstBlank=groups[2][0]
-  const nextReview=groups[0].find(i=>i>n&&!p.cues[i].confirmed)??p.cues.findIndex(c=>!c.confirmed)
   const jump=(i:number)=>{setFilter(0);select(i)}
-  function nextTask(){
-    const remaining=groups[2].filter(i=>!p.cues[i].locked).length
-    if(remaining)
-      return {hint:'剩余 '+remaining+' 句，一次确认后自动翻译。',action:'整片翻译',click:()=>translate()}
-    if(groups[1].length){
-      const tip=flagged[n]&&issues[n].some(item=>item.title==='数字不一致')
-        ?'请核对数值和单位，可用剪辑助手检查全片。':'还有 '+groups[1].length+' 句需要核对。'
-      if(nextIssue!==undefined)return {hint:tip,action:'下一处疑点',click:()=>jump(nextIssue)}
-      return {hint:tip,action:filter===1?'返回全部':'单独查看',click:()=>toggleFilter(filter===1?0:1)}
-    }
-    if(nextReview<0)return {hint:'全部字幕已确认，可以导出了。',action:'查看导出选项',click:()=>show('export')}
-    if(nextReview===n)return {hint:'只剩这句待确认，请核对后继续。',action:'编辑日语',click:()=>select(n,true)}
-    return {hint:'核对译文后，点击「确认并继续」。',action:'下一句待确认',click:()=>jump(nextReview)}
+  async function saveNow(){
+    if(await save())toast(pages?'已保存至浏览器':'已保存至本机')
   }
-  const task=nextTask()
 
   return <div className="app">
     <header><div className="bar">
-      <button className="brand" aria-label="返回项目首页" title="返回项目首页" disabled={busy} onClick={goHome}>
+      <button className="brand" aria-label="返回项目首页" title="返回项目首页" disabled={busy} onClick={()=>goHome()}>
         <ArrowLeft/><img src={asset('logo.svg')} alt=""/><b>译帧</b>
       </button>
       <div className="divider"/>
       <button className="project-title" title="重命名项目" onClick={()=>show('rename')}><b>{p.name}</b><ChevronDown/></button>
-      {p.asr && <span className="pill asr-pill" title={p.asr.model+' · '+p.asr.device}>本地转写</span>}
       <div className="grow"/>
-      <button className={'save '+status} title="保存项目  Ctrl + S" aria-label="保存项目" onClick={()=>void save().then(ok=>{if(ok)toast((pages?'已保存至浏览器':'已保存至本机'))})}>
+      <button className={'save '+status} title={saving?'保存中':error?'保存失败':'已保存 · Ctrl + S'} aria-label="保存项目" onClick={saveNow}>
         {saving?<LoaderCircle className="spin"/>:error?<CircleAlert/>:<Check/>}
-        <span>{saving?'保存中':error?'保存失败':(pages?'已保存至浏览器':'已保存至本机')}</span>
       </button>
       <button className="library-btn" disabled={busy} aria-label="本机项目" title="打开本机项目" onClick={showLibrary}><FolderOpen/><span>项目</span></button>
       <button className="outline import-tool" aria-label="导入视频 / 字幕" title="导入视频或字幕" disabled={busy} onClick={()=>show('import')}><Plus/>导入</button>
@@ -290,7 +288,7 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
       <button onClick={ai.stop}>取消翻译</button></div>:
       ai.summary && <div role="status" className={'job-bar '+(ai.summary.failed?'failed':'')}>
         {ai.summary.label}
-        {!!todo.length && <button onClick={()=>translate({tab:'translate',retry:true})}>只重试失败的 {todo.length} 句</button>}
+        {!!failures.size && <button onClick={()=>translate({tab:'translate',retry:true})}>只重试失败的 {failures.size} 句</button>}
         <button onClick={()=>translate({tab:'history'})}>调用记录</button>
         <button className="icon" aria-label="关闭任务提示" onClick={ai.hide}><X/></button></div>}
     <main className={agent.visible?'with-agent':''}>
@@ -298,25 +296,20 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
         <Player key={p.id+media} p={p} url={media} issues={flagged} ref={player} move={select} onTime={onTime}
           metadata={onDuration} link={attach}
           onFailure={()=>{setMedia('');setPlaying(-1);toast('无法解码此视频，请更换浏览器支持的 MP4。字幕仍可编辑。')}}/>
-        <Inspection p={p} issues={issues[n]} edit={()=>show('source')} accept={()=>{
+        <Inspection cue={p.cues[n]} issues={issues[n]} accept={()=>{
           if(p.cues[n].exception) change({exception:'',confirmed:false})
           else show('exception')
         }}>
-          <div className="review-bar">
-            <button onClick={()=>show('segments')} disabled={busy}><Scissors/>调整断句</button>
-            {canUndo && <button disabled={busy} onClick={()=>applySegments({...p,cues:last.before.cues,selected:last.before.selected,initialSegments:last.before.initialSegments},true)}><Undo2/>撤销断句</button>}
-            <button disabled={busy||!p.cues[n+1]} onClick={()=>translate({tab:'translate',pair:true})}>联合重译</button>
-            <button className={metrics.notes.length?'fast':''} title={metrics.notes.join(' · ')||'查看校对记录'} onClick={()=>show('review')}>
-              {metrics.notes.length?'阅读提示 · ':''}{metrics.speed.toFixed(1)} 字/秒</button>
-          </div>
-          <div className="next-action"><span>{task.hint}</span>
-            <button disabled={busy} onClick={task.click}>{task.action}<ArrowRight/></button>
-          </div>
+          <button onClick={()=>show('source')}><Pencil/>修改原文</button>
+          <button onClick={()=>show('segments')} disabled={busy}><Scissors/>调整断句</button>
+          {canUndo && <button disabled={busy} onClick={()=>applySegments({...p,cues:last.before.cues,selected:last.before.selected,initialSegments:last.before.initialSegments},true)}><Undo2/>撤销断句</button>}
+          {p.cues[n+1] && <button disabled={busy} onClick={()=>translate({tab:'translate',pair:true})}><Languages/>联合重译</button>}
+          {!!metrics.notes.length && <button className="fast" title={metrics.notes.join(' · ')} onClick={()=>show('review')}>阅读提示</button>}
+          {nextIssue!==undefined && flagged[n] && <button className="next-issue" onClick={()=>jump(nextIssue)}>下一处疑点</button>}
         </Inspection>
       </aside>
       <section className="card editor">
         <div className="section-title"><h1>字幕校对</h1>
-          <button className="convert-script" disabled={busy} onClick={convert} title="另存简体中文副本">转为简体</button>
           <div className="progress" aria-label="确认进度"><i style={{width:100*done/p.cues.length+'%'}}/></div>
           <code>已确认 {done} / {p.cues.length}</code>
         </div>
@@ -326,37 +319,39 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
             <button className="follow" onClick={()=>{setFilter(0);setFollow(true);select(playing,false,false)}}><Focus/>跟随播放</button>:null}
         </nav>
         <div className="rows" ref={list} onWheel={()=>setFollow(false)} onTouchMove={()=>setFollow(false)}>
-          {visible.map(i=><Row key={p.cues[i].id} c={p.cues[i]} i={i} active={i===n} playing={playing===i && !!media}
-            flagged={flagged[i]} focus={focus && i===n} choose={text=>select(i,text,!text)}
-            patch={change} confirm={confirm} time={()=>show('time')} busy={busy} failure={failures.get(p.cues[i].id)}
-            translate={()=>translate({tab:'translate',single:true})}
-            onTyping={state=>{typing.current=state;if(!state)setFocus(false)}}/>)}
+          {visible.map(i=><Row key={p.cues[i].id} c={p.cues[i]} i={i} select={select}
+            playing={playing===i && !!media} flagged={flagged[i]} failure={failures.get(p.cues[i].id)}
+            controls={i===n?{
+              focus,busy,patch:change,confirm,time:()=>show('time'),
+              translate:()=>translate({tab:'translate',single:true}),
+              onTyping:state=>{typing.current=state;if(!state)setFocus(false)}
+            }:undefined}/>)}
         </div>
       </section>
       <AgentPanel key={p.id} starter={p.id===initial.id?starter:undefined} pause={()=>player.current?.pause()} agent={agent} p={p} replay={replay} disabled={translating} saved={status==='saved'}/>
     </main>
     <footer>
-      <button disabled={busy} className="prefs" onClick={()=>translate({tab:'settings'})}><SlidersHorizontal/>口吻与术语<span> · {p.preferences?.tone==='plain'?'常体':'敬体'} · {p.preferences?.terms.length||0} 个术语</span></button>
-      <div className="record-menu" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setRecords(false)}}
-        onKeyDown={e=>{if(e.key==='Escape')setRecords(false)}}>
-        <button aria-expanded={records} onClick={()=>setRecords(!records)}><History/>项目记录<ChevronDown/></button>
-        {records&&<div className="record-list" onClick={()=>setRecords(false)}>
-      {p.asr && <button onClick={()=>show('recognition')}>转写记录</button>}
-      <button disabled={busy} onClick={()=>translate({tab:'history'})}>调用记录 {p.attempts?.length||0}</button>
-      <button onClick={()=>show('review')}>校对记录</button>
+      <div className="record-menu" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setToolsOpen(false)}}
+        onKeyDown={e=>{if(e.key==='Escape')setToolsOpen(false)}}>
+        <button aria-expanded={toolsOpen} onClick={()=>setToolsOpen(!toolsOpen)}><History/>项目工具<ChevronDown/></button>
+        {toolsOpen&&<div className="record-list" onClick={()=>setToolsOpen(false)}>
+          <button disabled={busy} onClick={convert} title="另存简体中文副本">转为简体</button>
+          {p.asr && <button onClick={()=>show('recognition')}>转写记录</button>}
+          <button disabled={busy} onClick={()=>translate({tab:'history'})}>调用记录 {p.attempts?.length||0}</button>
+          <button onClick={()=>show('review')}>校对记录</button>
         </div>}
       </div>
       <button onClick={()=>show('help')} aria-label="键盘快捷键" title="键盘快捷键"><Keyboard/><span>快捷键</span></button>
-      <button onClick={()=>show('guide')}><BookOpen/>使用指南</button>
     </footer>
     {notification && <div className="toast" role="status">{notification}<button aria-label="隐藏提示" onClick={()=>notify('')}><X/></button></div>}
     {panel==='translation' && <TranslationPanel p={p} entry={entry} close={close}
       save={prefs=>{update(applyPreferences(current.current,prefs));toast('翻译设置已更新')}}
-      run={plan=>{close();void ai.start(plan)}} jump={i=>{close();setFilter(0);select(i)}}/>}
+      run={plan=>{close();void ai.start(plan)}} jump={i=>{close();jump(i)}}/>}
     {ai.choice && !panel && <Compare p={ai.choice.plan.snapshot} text={ai.choice.text} partnerJa={ai.choice.partnerJa} choose={ai.decide}/>}
     {ai.approval && <Modal title="确认下一次请求" close={ai.stop}>
       <ReviewRequest queued plan={ai.approval.plan} back={ai.stop} send={ai.approval.allow}/>
     </Modal>}
+    {panel==='optimize' && <SourceReview p={p} close={close} apply={applySegments}/>}
     {panel==='segments' && <Segments p={p} position={player.current?.position()??0} close={close} apply={applySegments}/>}
     {panel==='simplify' && copy && <Modal title="转为简体" close={close}>
       <p>将 {copy.changed.length} 句中文转为简体，另存为「{copy.project.name}」。原项目保持不变。</p>
@@ -373,7 +368,7 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
     {panel==='recognition' && p.asr && <RecognitionLog initial={p.initialSegments} cues={p.cues} run={p.asr} close={close}/>}
     {panel==='export' && <ExportDialog close={close} project={p} media={media} file={clip.current} attach={attach}
       changeStyle={captionStyle=>update({...current.current,captionStyle})}
-      warnings={groups[1].length} jump={i=>{close();setFilter(0);select(i)}} done={toast} remember={lastExport=>update({...current.current,lastExport})}/>}
+      warnings={groups[1].length} jump={i=>{close();jump(i)}} done={toast} remember={lastExport=>update({...current.current,lastExport})}/>}
     {panel && ['time','source','exception','rename'].includes(panel) &&
       <ChangeDialog p={p} close={close} type={panel as 'time'|'source'|'exception'|'rename'}
         apply={(d,name)=>{
@@ -382,16 +377,15 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
           if(d.start!==undefined) player.current?.seek(d.start)
           close()
         }}/>}
-    {panel==='guide' && <Guide start={firstBlank!==undefined?1:done===p.cues.length?3:2} close={close}/>}
     {panel==='help' && <Modal title="键盘快捷键" close={close}>
       {[['播放或暂停','Space'],['上一句 / 下一句','↑  /  ↓'],['确认并继续','Ctrl + Enter'],['保存项目','Ctrl + S'],['关闭弹窗','Esc']].map(([label,key])=>
         <div className="hotkey" key={key}>{label}<kbd>{key}</kbd></div>)}
-      <p>输入文字时保留空格和方向键。手动修改译文会自动锁定，锁定后仍可手改。</p>
     </Modal>}
   </div>
 }
 function App(){
   const [session,setSession]=useState<Session>()
+  const [route,setRoute]=useState(location.hash)
   const [opening,setOpening]=useState(location.hash.startsWith('#edit/'))
   const linked=useRef<{id:string;file?:File}>(undefined)
   const [error,setError]=useState('')
@@ -400,13 +394,14 @@ function App(){
     let generation=0
     function locate(){
       const token=++generation
-      if(!location.hash.startsWith('#edit/')){setOpening(false);return}
+      if(!location.hash.startsWith('#edit/')){setRoute(location.hash);setOpening(false);return}
       setOpening(true)
       fetchProject(location.hash.slice(6)).then(initial=>{
         if(token===generation){setError('');setSession({initial})}
       }).catch(e=>{
         if(token!==generation)return
         history.replaceState(null,'',location.pathname)
+        setRoute('')
         setError(message(e))
       }).finally(()=>{if(token===generation)setOpening(false)})
     }
@@ -414,17 +409,19 @@ function App(){
     window.addEventListener('hashchange',locate)
     return ()=>{generation++;window.removeEventListener('hashchange',locate)}
   },[session])
-  function home(id:string,file?:File){
+  function home(id:string,file?:File,route=''){
     linked.current={id,file}
-    history.replaceState(null,'',location.pathname)
+    history.replaceState(null,'',location.pathname+route)
+    setRoute(route)
     setSession(undefined)
     window.scrollTo(0,0)
   }
   if(opening)return <div className="loading">正在打开项目…</div>
   if(session)return <Workspace {...session} home={home}/>
-  return <Home warning={error} open={async(p,file,starter)=>{
+  return <Home route={route} warning={error} open={async(p,file,starter)=>{
     const attached=linked.current
     const same=attached?.id===p.id && attached.file?.name===p.mediaName
+    history.pushState(null,'','#edit/'+p.id)
     setSession({starter,initial:file?{...p,mediaName:file.name}:p,file:file||(same?attached.file:undefined)})
     linked.current=undefined
     setError('')

@@ -17,10 +17,12 @@ export function quantities(text:string){
   })
 }
 export const equal=(x:string[],y:string[])=>JSON.stringify(x)===JSON.stringify(y)
-export const pairs=(text:string)=>quantities(text).map(q=>q.value+'|'+q.unit)
+const unitPairs=(items:ReturnType<typeof quantities>)=>items.map(q=>q.value+'|'+q.unit)
+export const pairs=(text:string)=>unitPairs(quantities(text))
 export function numeric(c:Pick<Cue,'zh'|'ja'>){
+  if(!c.ja.trim())return {issue:''}
   const left=quantities(c.zh),right=quantities(c.ja)
-  if(!c.ja.trim()||equal(pairs(c.zh).sort(),pairs(c.ja).sort()))return {issue:''}
+  if(equal(unitPairs(left).sort(),unitPairs(right).sort()))return {issue:''}
   const show=(list:typeof left)=>list.map(q=>q.label).join('、')||'无阿拉伯数字'
   const issue='中文 '+show(left)+' · 日译 '+show(right)
   // Never infer a conversion, sign, precision or correspondence between repeated units.

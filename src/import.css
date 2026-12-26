@@ -7,7 +7,7 @@
 .remove-file{position:absolute;top:5px;right:5px;color:var(--muted);width:28px;height:28px}
 .remove-file svg{width:16px}
 .use-current{font-size:14px;padding:4px 0;color:var(--teal)}
-.asr-pill,.local-info{background:#eff8f5;color:var(--teal)}
+.local-info{background:#eff8f5;color:var(--teal)}
 .local-info{display:flex;align-items:flex-start;gap:10px;padding:13px 15px;border-radius:10px;font-size:14px}
 .local-info svg{margin-top:2px}
 .local-info small{display:block;color:#486662;margin-top:3px}

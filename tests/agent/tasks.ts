@@ -50,7 +50,7 @@ async function connection(p:Page,model='fixture-model'){
   if(await clear.isVisible())await clear.click()
   await modelId.fill(model)
   await p.getByLabel(/API Key$/).fill(secret)
-  await button(p,'本次启用').click()
+  await button(p,'保存密钥').click()
   await expect(p.locator('.current-service')).toContainText(model)
   await button(p,'完成设置').click()
 }
@@ -437,6 +437,7 @@ test('ordinary fill queue also pauses before request two',async({page:p})=>{
 })
 test('UX01 · home launch, targeted local correction, history, reversal and draft continuity',async({page:p})=>{
   await p.goto('./')
+  await button(p,'剪辑助手').click()
   await expect(button(p,'检查数字差异')).toBeEnabled()
   const choice=p.getByLabel('助手使用的项目')
   if(await choice.isEnabled())await choice.selectOption({value:''})
@@ -459,6 +460,7 @@ test('UX01 · home launch, targeted local correction, history, reversal and draf
   await button(p,'剪辑助手').click()
   await expect(p.getByLabel('助手指令')).toHaveValue('精简第6句')
   await button(p,'返回项目首页').click()
+  await button(p,'剪辑助手').click()
   await expect(choice).toHaveValue(before.id)
   await button(p,'打开对话').click()
   await expect(p).toHaveURL(new RegExp('#edit/'+before.id+'$'))
@@ -561,6 +563,7 @@ test('UX05 · a narrow desktop keeps the editor and active task visible when tog
 test('UX06 · the launcher reuses the selected project and opens a form before any model operation',async({page:p})=>{
   const {original,calls}=await setup(p,undefined,false)
   await button(p,'返回项目首页').click()
+  await button(p,'剪辑助手').click()
   await expect(p.getByLabel('助手使用的项目')).toHaveValue(original.id)
   await button(p,'润色日译').click()
   await expect(button(p,'预览发送内容')).toBeEnabled()
@@ -674,6 +677,7 @@ test('ask, follow up within the same range, reject attempted writing in chat',as
 test('simplified copy keeps the original project and translation',async({page:p})=>{
   const {original}=await setup(p,d=>{d.cues[5].zh='滬蘇湖高鐵開通運營'},false)
   const old=p.url()
+  await button(p,'项目工具').click()
   await button(p,'转为简体').click()
   await expect(p.locator('dialog')).toContainText('沪苏湖高铁开通运营')
   await button(p,'创建简体副本').click()
@@ -684,4 +688,71 @@ test('simplified copy keeps the original project and translation',async({page:p}
   await p.goto(old)
   await p.reload()
   expect((await storage(p)).cues[5].zh).toBe('滬蘇湖高鐵開通運營')
+})
+
+test('older recordings show simplified source text without overwriting edits or approved translations',async({page:p})=>{
+  await p.goto('./')
+  await button(p,'打开内置项目').click()
+  const project=await storage(p)
+  project.asr={engine:'fixture',model:'test',device:'CPU',at:new Date().toISOString(),
+    audioMs:72000,extractMs:10,loadMs:20,recognitionMs:100,totalMs:130}
+  project.selected=0
+  const [a,b]=project.cues
+  a.zh='滬蘇湖高鐵開通運營'
+  a.original={zh:a.zh,start:a.start,end:a.end}
+  b.original={zh:'高鐵',start:b.start,end:b.end}
+  b.zh='使用者手改的繁體字'
+  await storage(p,project)
+  await p.reload()
+  await expect(p.locator('.selected .chinese')).toHaveText('沪苏湖高铁开通运营')
+  await expect(p.locator('.chinese').nth(1)).toHaveText(b.zh)
+  await expect(edit(p)).toHaveValue(a.ja)
+  await expect(button(p,'撤销确认')).toBeVisible()
+  await button(p,'修改原文').click()
+  await expect(p.getByLabel('中文原文',{exact:true})).toHaveValue('沪苏湖高铁开通运营')
+  await p.locator('.original summary').click()
+  await expect(p.locator('.original details')).toContainText(a.zh)
+  await button(p,'取消').click()
+  await p.locator('article').nth(1).locator('.timestamp').click()
+  await saved(p)
+  const reopened=await storage(p)
+  expect(reopened.cues[0]).toMatchObject({zh:'沪苏湖高铁开通运营',ja:a.ja,locked:true,confirmed:true,
+    original:{zh:'沪苏湖高铁开通运营',rawZh:a.zh}})
+  expect(reopened.cues[1].zh).toEqual(b.zh)
+})
+
+test('原字幕优化 previews broken clauses locally, protects translations and can be undone',async({page:p})=>{
+  const first='上海虹桥至湖州站最快55分钟可达轨道上的长三角再'
+  const {calls,original}=await setup(p,project=>{
+    project.selected=0
+    for(const [i,zh] of [first,'添新动脉。','纹旅消费3.5元。'].entries()){
+      Object.assign(project.cues[i],{zh,ja:'',locked:false,confirmed:false,source:'empty',changed:false,
+        start:[0,5200,6700][i],end:[5200,6600,8500][i]})
+    }
+    project.preferences!.terms.push({zh:'文旅',ja:'文化観光',variants:[]})
+  },false)
+  await button(p,'原字幕优化').click()
+  const dlg=p.getByRole('dialog',{name:'原字幕优化'})
+  await expect(dlg).toBeVisible()
+  const lines=dlg.locator('input')
+  await expect(lines.nth(0)).toHaveValue('上海虹桥至湖州站最快55分钟可达')
+  await expect(lines.nth(1)).toHaveValue('轨道上的长三角再添新动脉')
+  await expect(lines.nth(2)).toHaveValue('纹旅消费3.5元')
+  await dlg.locator('.sound-check').first().click()
+  await expect(lines.nth(2)).toHaveValue('文旅消费3.5元')
+  await dlg.getByRole('button',{name:'取消'}).click()
+  expect((await storage(p)).cues[0].zh).toBe(first)
+  await p.getByLabel('助手指令').fill('优化原字幕')
+  await button(p,'发送指令').click()
+  await lines.nth(2).fill('文旅票价3.5元。')
+  await button(p,'应用优化').click()
+  const after=await storage(p)
+  expect(after.cues[1].zh).toBe('轨道上的长三角再添新动脉')
+  expect(after.cues[2].zh).toBe('文旅票价3.5元')
+  expect(after.cues[0].end).toBe(after.cues[1].start)
+  expect(after.cues[1].end).toBe(6600)
+  expect(after.cues[3]).toEqual(original.cues[3])
+  await button(p,'撤销断句').click()
+  expect((await storage(p)).cues[0].zh).toBe(first)
+  expect(await calls()).toHaveLength(0)
 })

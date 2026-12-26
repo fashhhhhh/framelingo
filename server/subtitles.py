@@ -66,6 +66,7 @@ class Transcript(Record):
     start: int = Field(ge=0, le=MAX_TIME)
     end: int = Field(ge=1, le=MAX_TIME)
     zh: str = Field(min_length=1)
+    rawZh: str | None = Field(default=None, min_length=1)
 
 
 class Recognition(Record):

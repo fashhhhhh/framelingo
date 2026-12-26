@@ -1,34 +1,52 @@
-// Ship the pinned inference runtime and verified weights on the same origin as the app.
+// The upstream archive includes SenseVoiceSmall INT8, its tokens, Silero VAD and the matching WASM runtime.
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises'
-const source='https://huggingface.co/onnx-community/whisper-tiny/resolve/ff4177021cc41f7db950912b73ea4fdf7d01d8e7/'
-const files={
-  'config.json':'46AEEA0A406AFBEB563FC8E59CA10609203DF4299AF6A83F73752FEF369EFD2D',
-  'generation_config.json':'F5C67E5A4F7102F8CB4D058BC95DA276BBC19EEEC997267C3BB0F25EF68FACD1',
-  'preprocessor_config.json':'A6A76D28C93EDB273669EB9E0B0636A2BDDBB1272C3261E47B7CA6DFDBAC1B8D',
-  'tokenizer.json':'27FC476BFE7F17299480BE2273FC0608E4D5A99ABA2AB5DEC5374B4482D1A566',
-  'tokenizer_config.json':'2A4C4281CF9F51AC6CCC406FDC711A087AFE6530F671FA7B80953EDC498275CE',
-  'onnx/encoder_model_quantized.onnx':'2AF4A414CA47AA30F61246017E5FE82B0A8D229281D1255BA666A2A7F6B84D19',
-  'onnx/decoder_model_merged_quantized.onnx':'25E807A962B6349356D0EA5D0DFE530B7E5BF0E2A484AECA0359D03143FADDD3'
+import { execFileSync } from 'node:child_process'
+import { createReadStream,createWriteStream } from 'node:fs'
+import { mkdir,readFile,writeFile,copyFile,rename,rm } from 'node:fs/promises'
+import { pipeline } from 'node:stream/promises'
+
+const version='2.0.4'
+const name='sherpa-onnx-wasm-'+version+'-vad-asr-sense-voice-int8-silero-vad'
+const url='https://github.com/k2-fsa/sherpa-onnx/releases/download/v'+version+'/'+name+'.tar.bz2'
+const digest='839728551f3f3abbe05fba8e8e47e17756648298c9ac5fb59cf0f1e740ebd37b'
+const cache='tmp/verified-assets/sensevoice/'
+const archive=cache+'sherpa-'+version+'.tar.bz2'
+const dest='web-dist/speech/'+version+'/'
+const main='sherpa-onnx-wasm-main-vad-asr'
+await mkdir(cache,{recursive:true})
+await mkdir(dest,{recursive:true})
+async function verified(path){
+  const hash=createHash('sha256')
+  try{
+    for await(const chunk of createReadStream(path))hash.update(chunk)
+    return hash.digest('hex')===digest
+  }catch{return false}
 }
-const root='web-dist/speech/'
-const cache='tmp/verified-assets/whisper-tiny/'
-const dest=root+'whisper-tiny/'
-await mkdir(cache+'onnx',{recursive:true})
-await mkdir(dest+'onnx',{recursive:true})
-for(const suffix of ['wasm','mjs']){
-  const name='ort-wasm-simd-threaded.jsep.'+suffix
-  await copyFile('node_modules/@huggingface/transformers/dist/'+name,root+name)
-}
-for(const [file,hash] of Object.entries(files)){
-  const valid=data=>data&&createHash('sha256').update(data).digest('hex').toUpperCase()===hash
-  let bytes=await readFile(cache+file).catch(()=>null)
-  for(let attempt=0;attempt<3&&!valid(bytes);attempt++){
-    const result=await fetch(source+file,{signal:AbortSignal.timeout(120000)}).catch(()=>null)
-    if(result?.ok)bytes=Buffer.from(await result.arrayBuffer())
-    if(!valid(bytes))await new Promise(resolve=>setTimeout(resolve,1500))
+if(!await verified(archive)){
+  const part=archive+'.partial'
+  for(let attempt=1;attempt<=3;attempt++){
+    try{
+      const response=await fetch(url,{signal:AbortSignal.timeout(240000)})
+      if(!response.ok)throw Error('HTTP '+response.status)
+      await pipeline(response.body,createWriteStream(part))
+      if(!await verified(part))throw Error('Invalid sherpa-onnx archive checksum')
+      await rename(part,archive)
+      break
+    }catch(error){
+      await rm(part,{force:true})
+      if(attempt===3)throw error
+    }
   }
-  if(!valid(bytes))throw Error('Whisper file unavailable or incorrect: '+file)
-  await writeFile(cache+file,bytes)
-  await writeFile(dest+file,bytes)
 }
+const work='tmp/'+name+'/'
+execFileSync('tar',['-xjf',archive,'-C','tmp'])
+for(const suffix of ['.data','.wasm'])await copyFile(work+main+suffix,dest+main+suffix)
+
+// Scope each classic wrapper separately (ASR and VAD both declare freeConfig).
+// Pass Emscripten its Module argument without patching the upstream runtime.
+const wrappers=await Promise.all(['online-stream','asr','vad'].map(async part=>
+  '(()=>{\n'+await readFile(work+'sherpa-onnx-'+part+'.js','utf8')+'\n})();\n'))
+const runtime=await readFile(work+main+'.js','utf8')
+await writeFile(dest+'sherpa.js',wrappers.join('')+
+  'export const {OfflineRecognizer,createVad}=globalThis.SherpaOnnx\n'+
+  'export function initialize(Module){\n'+runtime+'\n}\n')

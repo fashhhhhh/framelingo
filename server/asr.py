@@ -172,9 +172,10 @@ async def process(request, job, exe, folder):
         raise HTTPException(422, "没有识别到可用的人声，请检查是否静音或导入中文 SRT。")
     cues = [Cue(**item, original=item).model_dump(mode="json", exclude_none=True)
             for item in result.pop("cues")]
+    phrases = result.pop("phrases", [])
     meta = Recognition(**result, model=MODEL_NAME, device="CPU", extractMs=extract_ms,
                        totalMs=elapsed(start), at=datetime.now(timezone.utc).isoformat())
-    return dict(asr=meta, cues=cues)
+    return dict(asr=meta, cues=cues, phrases=phrases)
 
 
 @router.post("/jobs/{key}")

@@ -41,7 +41,7 @@ const styles=[
   ['日语敬体','将日译改为自然的敬体，使用です・ます。'],
   ['日语常体','将日译改为简洁的常体。'],
 ]
-type Mode=Exclude<Starter,'digits'|'chat'>
+type Mode=Exclude<Starter,'digits'|'chat'|'optimize'>
 export function TaskForm({p,agent:a,disabled,mode,close,pause}:Props & {mode:Mode;close:()=>void}){
   const task=starters.find(t=>t.id===mode)!
   const find=mode==='find'
@@ -149,7 +149,7 @@ export function Composer(props:Props & {menu:boolean;toggleMenu:()=>void}){
       <small>仅限本次任务。邻句只读，回传仍需确认。</small>
     </div>}
     <div className="agent-compose">
-      <div className="compose-status" role="status">{responding?'补充上轮语境 · 范围不变':invalid?'选区无效，请检查句序':tool?({translate:'打开整片翻译',export:'打开导出选项',simplify:'预览简体副本'})[tool]:plan?describe(plan):<>
+      <div className="compose-status" role="status">{responding?'补充上轮语境 · 范围不变':invalid?'选区无效，请检查句序':tool?({translate:'打开整片翻译',export:'打开导出选项',simplify:'预览简体副本',optimize:'预览原字幕优化'})[tool]:plan?describe(plan):<>
         <span>当前第 {p.selected+1} 句</span><code>{clock(p.cues[p.selected].start)}</code>
       </>}</div>
       <textarea ref={input} rows={2} value={text} onChange={e=>write(e.target.value)} maxLength={480} aria-label="助手指令"

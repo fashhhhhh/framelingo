@@ -67,6 +67,7 @@ test('web saves survive reload, reject stale writes and recover from trash',asyn
   await page.reload()
   await expect(editor(page)).toHaveValue('学校で')
   await btn(page,'返回项目首页').click()
+  await btn(page,'项目库').click()
   await page.locator('.recent-row').first().locator('..').getByRole('button',{name:/删除/}).click()
   await btn(page,'移入回收站').click()
   await page.locator('.trash-link').click()
@@ -79,7 +80,7 @@ test('web saves survive reload, reject stale writes and recover from trash',asyn
   await expect(editor(page)).toHaveValue('学校で')
 })
 
-test('translation sends only approved text once and never persists a visitor key',async({page})=>{
+test('translation sends only approved text once and restores the encrypted visitor key after reload',async({page})=>{
   const key='visitor-test-000000000'
   const requests:string[]=[]
   await page.route('https://api.deepseek.com/**',async route=>{
@@ -92,7 +93,7 @@ test('translation sends only approved text once and never persists a visitor key
   await editor(page).fill('秘密の訳')
   await btn(page,'联合重译').click()
   await page.getByLabel('DeepSeek API Key').fill(key)
-  await btn(page,'本次启用').click()
+  await btn(page,'保存密钥').click()
   await expect(btn(page,'清除密钥')).toBeVisible()
   await btn(page,'预览发送内容').click()
   await expect(page.locator('.request-preview')).toContainText('教泰文')
@@ -107,7 +108,13 @@ test('translation sends only approved text once and never persists a visitor key
   await page.reload()
   await expect(editor(page)).toHaveValue('学校で')
   await btn(page,'AI 翻译').click()
+  await expect(page.locator('.current-service')).toContainText('DeepSeek')
+  await btn(page,'清除密钥').click()
   await expect(page.getByLabel('DeepSeek API Key')).toHaveValue('')
+  await page.reload()
+  await btn(page,'AI 翻译').click()
+  await expect(page.getByLabel('DeepSeek API Key')).toHaveValue('')
+  expect(requests.length).toBe(1)
 })
 
 test('small screen layout, invalid file and long subtitle feedback',async({page})=>{
@@ -133,11 +140,13 @@ test('browser inference and MP4 export with a real audio track',async({page},tes
   page.on('request',r=>{if(/^https?:/.test(r.url())&&(!r.url().startsWith(testInfo.project.use.baseURL!)||r.method()!=='GET'))outgoing.push(r.url())})
   await btn(page,'导入视频 / 字幕').click()
   await page.getByLabel('选择 MP4').setInputFiles('tmp/asr-probe.mp4')
+  await expect(page.locator('.local-info')).toContainText('SenseVoiceSmall')
   await btn(page,'开始本地转写').click()
   await expect(page.locator('.local-info')).toContainText(/已识别|音轨/, {timeout:90000})
   await expect(page.getByRole('dialog')).toContainText(/已识别 \d+ 句/,{timeout:90000})
   await btn(page,'进入校对').click()
-  await expect(page.locator('article').first()).toContainText(/[一-龥]/)
+  await expect(page.locator('article .chinese')).toHaveCount(1)
+  await expect(page.locator('article .chinese')).toContainText('早上9点至下午5点')
   const count=await page.locator('article').count()
   for(let i=0;i<count;i++){
     await page.locator('article').nth(i).locator('.timestamp').click()
@@ -151,6 +160,27 @@ test('browser inference and MP4 export with a real audio track',async({page},tes
   await file.saveAs('tmp/v04-browser-output.mp4')
   expect((await readFile(await file.path())).subarray(4,8).toString()).toBe('ftyp')
   expect(outgoing).toEqual([])
+})
+
+test('local speech preserves delayed starts, repeated utterances and the last phrase',async({page})=>{
+  test.skip(!process.env.FRAMELINGO_ASR_TESTS,'Requires the prepared ASR fixtures')
+  test.setTimeout(180000)
+  await btn(page,'导入视频 / 字幕').click()
+  for(const name of ['silent','delay','long']){
+    await page.getByLabel('选择 MP4').setInputFiles('tmp/asr-'+name+'.mp4')
+    await btn(page,'开始本地转写').click()
+    if(name==='silent'){
+      await expect(page.getByRole('alert')).toContainText('无声')
+    }else{
+      const info=page.locator('.local-info')
+      await expect(info).toContainText(name==='delay'?'已识别 1 句':'已识别 11 句',{timeout:75000})
+      await expect(info).toContainText(name==='delay'?/00:02\./:/至 01:01\./)
+    }
+  }
+  await btn(page,'进入校对').click()
+  const lines=page.locator('article .chinese')
+  await expect(lines).toHaveCount(11)
+  for(const line of await lines.allTextContents())expect(line).toMatch(/早上9点至下午5点/)
 })
 
 test('caption style changes the actual overlay, survives reopening and resets without styling SRT',async({page})=>{
@@ -202,6 +232,7 @@ test('caption style changes the actual overlay, survives reopening and resets wi
   expect(await page.locator('dialog').evaluate(d=>d.scrollWidth<=d.clientWidth)).toBe(true)
   await btn(page,'返回校对').click()
   await btn(page,'返回项目首页').click()
+  await btn(page,'项目库').click()
   await expect(page.locator('.recent-row')).toHaveCount(1)
   await expect(btn(page,'打开内置项目')).toHaveCount(0)
 })

@@ -86,7 +86,7 @@ def load_project(id: UUID, trash: bool = False):
         return project
     except FileNotFoundError as error:
         if not trash and project_file(id, True).exists():
-            raise HTTPException(404, "项目已移入回收站，可在项目首页恢复。") from error
+            raise HTTPException(404, "项目已移入回收站，可在项目库恢复。") from error
         raise HTTPException(404, "未找到这个项目。") from error
     except (OSError, ValueError, ValidationError) as error:
         raise HTTPException(409, "项目损坏、不可读或版本不兼容。已保留原文件。") from error

@@ -1,8 +1,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { AudioLines, ChevronDown, Film, Maximize, Minimize, Pause, Play, Repeat2, SkipBack, SkipForward, Video, Volume2, VolumeX } from 'lucide-react'
+import { AudioLines, ChevronDown, Maximize, Minimize, Pause, Play, Repeat2, SkipBack, SkipForward, Video, Volume2, VolumeX } from 'lucide-react'
 import { asset, demoVideo } from './runtime'
 import { paint } from './web/captions'
-import { clock, currentAt, pad, type Project, type CaptionStyle, type Cue } from './model'
+import { clock, cueLookup, pad, type Project, type CaptionStyle, type Cue } from './model'
 
 export type Controls = { seek: (ms:number)=>void; pause:()=>void; toggle:()=>void; replay:(target?:Cue)=>void; position:()=>number }
 type Props = {
@@ -47,8 +47,8 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
   const [expanded, setExpanded] = useState(false)
   const [error,setError] = useState('')
   const n = p.selected, cue = p.cues[n]
-  const active = currentAt(p.cues,position)
-  const now = p.cues[active]
+  const currentAt=useMemo(()=>cueLookup(p.cues),[p.cues])
+  const now=p.cues[currentAt(position)]
   const segments=useMemo(()=>duration>0 && p.cues.map((c,i)=>
     <i key={c.id} className={issues[i]?'risk':c.confirmed?'checked':''}
        style={{left:c.start/duration*100+'%',width:(c.end-c.start)/duration*100+'%'}}/>),[duration,p.cues,issues])
@@ -64,7 +64,7 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
       v.currentTime = t/1000
     }
     setPosition(t)
-    onTime(currentAt(p.cues,t),!v.paused)
+    onTime(currentAt(t),!v.paused)
   }
   const latest = useRef(tick)
   latest.current = tick
@@ -130,13 +130,17 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
   </label>
 
   if (!url) return <section className="card context">
-    <div className="section-title"><h2>上下文</h2>{attachment}</div>
-    <div className="media-note"><Film/>{p.mediaName ? '请重新关联 '+p.mediaName : '仅字幕模式 · 可随时关联本地 MP4'}</div>
-    {[n-1,n,n+1].filter(i=>p.cues[i]).map(i=>
-      <button className={'context-cue '+(i===n?'here':'')} key={i} onClick={()=>move(i)}>
-        <small>{i===n?'当前句':i<n?'上一句':'下一句'}　{clock(p.cues[i].start,true)}</small>
-        <span>{p.cues[i].zh}</span><span lang="ja">{p.cues[i].ja || '待填写日语'}</span>
-      </button>)}
+    <div className="section-title"><h2>字幕预览</h2>{attachment}</div>
+    <div className="caption-preview">
+      {cue.ja && <span lang="ja">{cue.ja}</span>}
+      <span>{cue.zh}</span>
+    </div>
+    <div className="caption-nav">
+      <button className="icon" aria-label="上一句" disabled={!n} onClick={()=>move(n-1)}><SkipBack/></button>
+      <code>{clock(cue.start,true)} – {clock(cue.end,true)}</code>
+      <button className="icon" aria-label="下一句" disabled={!p.cues[n+1]} onClick={()=>move(n+1)}><SkipForward/></button>
+    </div>
+    {p.mediaName && <small className="media-note" title={p.mediaName}>待关联 · {p.mediaName}</small>}
   </section>
 
   return <section className="card player" ref={shell}>
@@ -174,7 +178,7 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
       <div className="playhead" style={{left:position/(duration||1)*100+'%'}}/>
       <input aria-label="播放位置" type="range" min={0} max={duration} step="1" value={position}
         onChange={e=>{const t=+e.target.value;stopAt.current=null;media.current!.currentTime=t/1000;tick()
-          const idx=currentAt(p.cues,t);if(idx>=0) onTime(idx,true)}}/>
+          const idx=currentAt(t);if(idx>=0) onTime(idx,true)}}/>
     </div>
     <div className="controls">
       <button className="icon" title="上一句" aria-label="上一句" disabled={!n} onClick={()=>move(n-1)}><SkipBack/></button>

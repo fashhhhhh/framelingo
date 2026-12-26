@@ -31,7 +31,6 @@ function Settings({value,save}:{value:Preferences;save:Props['save']}) {
       <button key={k} aria-pressed={tone===k} onClick={()=>setTone(k)}>{i?'常体 · だ／である':'敬体 · です／ます'}</button>)}</div>
     <div className="term-heading"><h3>项目术语 <small>{rows.length}</small></h3>
       <button onClick={()=>setRows([...rows,{zh:'',ja:'',variants:''}])}><Plus/>添加术语</button></div>
-    {!rows.length && <p className="empty">还没有约定译名。可以添加人名、品牌或专业用语。</p>}
     {rows.length>0 && <div className="terms">
       <div className="term"><small>中文原词</small><small>约定日语</small><small>允许变体（选填）</small></div>
       {rows.map((r,i)=><div key={i} className="term">
@@ -41,7 +40,7 @@ function Settings({value,save}:{value:Preferences;save:Props['save']}) {
         <button className="icon" aria-label={'移除词条'+(i+1)} onClick={()=>setRows(rows.filter((_,n)=>n!==i))}><Trash2/></button>
       </div>)}
     </div>}
-    <p>变体用顿号分隔。按最长中文词匹配，只有命中的词条会随增强翻译发送。保存后重新检查有关句子，保留现有译文。</p>
+    {!!rows.length && <small>多个变体用顿号分隔。</small>}
     {error && <p role="alert">{error}</p>}
     <div className="actions end"><button className="primary" onClick={submit}><Check/>保存翻译设置</button></div>
   </>
@@ -58,11 +57,11 @@ function History({p,jump,retry}:{p:Project;jump:Props['jump'];retry:()=>void}) {
     link.href=url;link.download='FrameLingo-runs.json';link.click()
     setTimeout(()=>URL.revokeObjectURL(url),10000)
   }
-  if(!rows.length)return <p className="empty">还没有翻译任务。发起翻译后，可在这里查看耗时、用量和处理结果。</p>
+  if(!rows.length)return <p className="empty">暂无翻译记录</p>
   return <>
     <div className="term-heading"><button onClick={download}><Download/>导出记录</button>
       {!!todo.length && <button className="outline" onClick={retry}>只重试失败的 {todo.length} 句</button>}</div>
-    <p>记录不含字幕正文和密钥。整片翻译按句记录结果，每批用量和费用只计在首句，以服务商账单为准。</p>
+    <p>每批用量和费用计在首句，以账单为准。</p>
     <div className="attempts">{[...rows].reverse().map(a=>{
       const n=positions.get(a.cueId)
       const hasUsage=a.inputTokens!=null && a.outputTokens!=null
@@ -77,32 +76,44 @@ function History({p,jump,retry}:{p:Project;jump:Props['jump'];retry:()=>void}) {
   </>
 }
 
-export function Status({service,refresh}:{service:Service;refresh?:()=>void}){
+export function ServiceSettings(){
+  const [service,setService]=useState<Service>()
+  const [error,setError]=useState('')
+  const [version,reload]=useState(0)
+  useEffect(()=>{
+    let active=true
+    request('translation/status').then(r=>r.json()).then(value=>{
+      if(active){setService(value);setError('')}
+    }).catch(e=>{if(active)setError(message(e))})
+    return ()=>{active=false}
+  },[version])
+  const refresh=()=>reload(v=>v+1)
+  if(error)return <p role="alert">{error}<button onClick={refresh}>重试</button></p>
+  return service?<Status service={service} refresh={refresh}/>:<LoaderCircle className="spin"/>
+}
+
+function Status({service,refresh}:{service:Service;refresh?:()=>void}){
   const [open,setOpen]=useState(false)
   if(pages)return <KeySettings service={service} refresh={refresh}/>
   return <div className="provider">
     <div>{service.configured?<CircleCheck/>:<KeyRound/>}
       <div><b>{service.configured?service.model:'尚未配置模型'}</b>
-        <small>{service.configured?service.endpoint:'仍可管理术语、校对字幕和预览请求内容。'}</small></div>
-      <button onClick={()=>setOpen(!open)}>{open?'收起':'配置说明'}</button>
+        {service.configured && <small>{service.endpoint}</small>}</div>
+      {refresh && <button onClick={()=>setOpen(!open)}>{open?'收起':'配置说明'}</button>}
     </div>
     {open && <div className="config-help">
-      <p>双击项目目录中的「配置翻译.cmd」，填写以下三项并在本机保存。重新打开翻译面板即可读取。</p>
-      <code>FL_BASE_URL</code>　服务基础地址，不含 /chat/completions<br/>
-      <code>FL_MODEL</code>　模型名称<br/><code>FL_API_KEY</code>　仅在本机填写的密钥
-      <p>接口需兼容 Chat Completions 并返回 JSON 对象。若服务不支持结构化参数，可将 FL_REQUEST_MODE 设为 minimal。密钥仅由后端读取，勿粘贴到字幕或聊天中。</p>
+      <p>双击「配置翻译.cmd」填写接口地址、模型和密钥，保存后重新打开此窗口。</p>
     </div>}
   </div>
 }
 
 export function ReviewRequest({plan,back,send,queued=false}:{plan:Plan;back:()=>void;send:()=>void;queued?:boolean}){
-  const {preview:v,mode,snapshot}=plan
+  const {preview:v,mode}=plan
   const [idx,setIdx]=useState(0)
   const item=v.items[idx], count=v.items.length
   const total=v.items.reduce((sum,r)=>sum+(r.members?.length||1),0)
   const data=JSON.parse(item.body.messages[1].content) as {zh:string;items?:{id:number;zh:string;before?:string;after?:string;terms?:Term[];tone?:string}[];before?:string;after?:string;tone?:string;terms?:Term[]}
   return <>
-    {!queued && <button className="back" onClick={back}><ChevronLeft/>返回设置</button>}
     <Status service={v}/>
     <div className="review-title"><b>{item.members?'整片翻译 · '+total+' 句 · '+count+' 批':<>第 {pad(item.number)} 句 · {mode==='pair'?'与下一句联合重译':plan.strategy==='B'?'参考上下文':'逐句独立翻译'}</>}</b>
       {count>1 && <div><button className="icon" aria-label="上个请求" disabled={!idx} onClick={()=>setIdx(idx-1)}><ChevronLeft/></button>
@@ -122,8 +133,8 @@ export function ReviewRequest({plan,back,send,queued=false}:{plan:Plan;back:()=>
     </div>
     <details><summary>{pages&&!v.configured?'查看预览正文':'查看实际请求正文'}</summary><pre>{JSON.stringify(item.body,null,2)}</pre></details>
     {v.configured && <div className="notice"><AlertCircle/><div>
-      {snapshot.sample?'当前为内置项目。':''}{item.members?'确认一次，自动发送以上 '+count+' 批，共 '+total+' 句。可随时取消，已完成的译文会保留。':<>{count>1?'队列共 '+count+' 句，按顺序逐次确认。':''}本次仅发送 1 个请求。</>}可能产生费用。不会发送视频、音频、文件名或现有日译。
-      {mode!=='fill'?'结果仅供比较，由你决定是否采用。':'只填入空译，保留已锁定的句子。'}
+      {item.members?'确认后自动发送 '+count+' 批。':count>1?'逐句确认，本次发送 1 句。':''}
+      仅发送预览中的文本，可能产生费用。
       {v.inputRate!=null && v.outputRate!=null && <div>每百万 tokens 输入 ¥{v.inputRate}，输出 ¥{v.outputRate}。</div>}
     </div></div>}
     <div className="actions end"><button onClick={back}>{queued?'取消后续翻译':'返回'}</button>
@@ -134,13 +145,13 @@ export function ReviewRequest({plan,back,send,queued=false}:{plan:Plan;back:()=>
 
 export function TranslationPanel({p,entry,close,save,run,jump}:Props){
   const [tab,setTab]=useState<Tab>(entry.tab)
-  const todo=retryable(p)
+  const failures=failed(p)
+  const todo=[...failures.keys()]
   const available=p.cues.filter(c=>!c.locked&&!c.ja.trim()).map(c=>c.id)
   const [mode,setMode]=useState<'candidate'|'fill'|'retry'|'pair'>(entry.pair?'pair':entry.retry?'retry':entry.single||!available.length?'candidate':'fill')
-  const failedStrategies=new Set([...failed(p).values()].map(a=>a.strategy))
+  const failedStrategies=new Set([...failures.values()].map(a=>a.strategy))
   const retryStrategy=failedStrategies.size===1 && failedStrategies.has('A')?'A':'B'
   const [strategy,setStrategy]=useState<Strategy>(entry.retry?retryStrategy:'B')
-  const [service,setService]=useState<Service>()
   const [plan,setPlan]=useState<Plan>()
   const [individual,setIndividual]=useState(false)
   const [pending,setPending]=useState(false)
@@ -151,9 +162,8 @@ export function TranslationPanel({p,entry,close,save,run,jump}:Props){
   const ids=mode==='pair'?p.cues.slice(p.selected,p.selected+2).map(c=>c.id):mode==='retry'?todo:mode==='fill'?available:[p.cues[p.selected].id]
   const multiple=(mode==='fill'||mode==='retry') && ids.length>1
   const group=multiple && strategy==='B' && !individual
-  function refresh(){request('translation/status').then(r=>r.json()).then(setService).catch(e=>setError(message(e)))}
   useEffect(()=>{
-    refresh()
+    live.current=true
     return ()=>{live.current=false;discard(ticket.current)}
   },[])
   async function preview(){
@@ -175,27 +185,23 @@ export function TranslationPanel({p,entry,close,save,run,jump}:Props){
       <div className="seg ai-tabs">{(['translate','settings','history'] as const).map((k,i)=>
         <button key={k} disabled={pending} aria-pressed={tab===k} onClick={()=>setTab(k)}>{['生成日译','口吻与术语','调用记录'][i]}</button>)}</div>
       {tab==='translate' && <>
-        {service && <Status service={service} refresh={refresh}/>}
+        <ServiceSettings/>
         <h3>翻译范围</h3>
         <div className="radios">
-          <label className="full-range"><input type="radio" name="mode" disabled={!available.length} checked={mode==='fill'} onChange={()=>setMode('fill')}/>
-            <div>整片翻译 · 全部未翻译 {available.length} 句<small>{strategy==='B'&&!individual?'一次确认，自动分批。':''}跳过已有译文和锁定句</small></div></label>
+          {!!available.length && <label className="full-range"><input type="radio" name="mode" checked={mode==='fill'} onChange={()=>setMode('fill')}/>
+            <div>整片翻译 · 未译 {available.length} 句</div></label>}
           <label><input type="radio" name="mode" checked={mode==='candidate'} onChange={()=>setMode('candidate')}/>
-            <div>当前第 {pad(p.selected+1)} 句<small>保留原稿，先比较新候选</small></div></label>
+            <div>当前第 {pad(p.selected+1)} 句</div></label>
           {p.cues[p.selected+1] && <label><input type="radio" name="mode" checked={mode==='pair'} onChange={()=>{setMode('pair');setStrategy('B')}}/>
-            <div>与下一句联合重译<small>两句一起发送，分别对照译文</small></div></label>}
+            <div>与下一句联合重译</div></label>}
           {!!todo.length && <label><input type="radio" name="mode" checked={mode==='retry'} onChange={()=>{setMode('retry');setStrategy(retryStrategy)}}/>
             <div>只重试失败的 {todo.length} 句</div></label>}
         </div>
         {mode==='retry' && failedStrategies.size>1 && <p>失败句包含两种策略，请确认本次统一使用的策略。</p>}
-        <h3>翻译方式</h3>
-        {mode!=='pair' && <div className="seg tone"><button aria-pressed={strategy==='B'} onClick={()=>setStrategy('B')}>参考上下文</button>
-          <button aria-pressed={strategy==='A'} onClick={()=>setStrategy('A')}>逐句独立翻译</button></div>}
-        <p>{mode==='pair'?'一次只发送选中的两条中文、口吻及命中术语。两条结果都通过编号校验才会展示。':strategy==='B'?'使用前后句、项目口吻和匹配的术语。':'只发送本句中文和编号，忽略相邻句、口吻和术语设置。'}</p>
+        {mode!=='pair' && <><h3>翻译方式</h3><div className="seg tone"><button aria-pressed={strategy==='B'} onClick={()=>setStrategy('B')}>参考上下文</button>
+          <button aria-pressed={strategy==='A'} onClick={()=>setStrategy('A')}>逐句独立翻译</button></div></>}
         {multiple && strategy==='B' && <label className="individual"><input type="checkbox" checked={individual}
           onChange={e=>setIndividual(e.target.checked)}/>逐句确认</label>}
-        {strategy==='B' && <button className="pref-link" onClick={()=>setTab('settings')}>
-          {prefs.tone==='polite'?'敬体':'常体'} · {prefs.terms.length} 个项目术语 <ChevronRight/></button>}
         {error && <p role="alert">{error}</p>}
         <div className="actions end"><button onClick={close}>取消</button>
           <button disabled={pending || !ids.length} className="primary" onClick={preview}>
@@ -226,7 +232,6 @@ export function Compare({p,text,partnerJa,choose}:{p:Project;text:string;partner
   return <Modal title={'第 '+pad(p.selected+1)+' 句 · 比较译文'} close={()=>choose(false)}>
     <p>{c.zh}</p><div className="choice"><small>当前译文{c.locked?' · 已锁定':''}</small><div lang="ja">{c.ja||'尚无译文'}</div></div>
     <div className="choice new"><small>模型候选</small><div lang="ja">{text}</div></div>
-    <p>采用会替换本句译文并锁定，仍需人工确认。关闭窗口将保留原稿。</p>
     <div className="actions end"><button onClick={()=>choose(false)}><X/>保留原稿</button>
       <button className="primary" onClick={()=>choose(true)}><Check/>采用并锁定</button></div>
   </Modal>

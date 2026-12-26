@@ -12,7 +12,7 @@ export async function webRequest(path:string,init?:RequestInit):Promise<Response
     return projects(route,init?.method||'GET',value)
   if(route==='import')return Response.json(await parse(init!.body as Blob))
   if(route==='export')return render(value,bi)
-  if(route==='asr/status')return Response.json({ready:true,model:'Whisper Tiny',device:'浏览器本地'})
+  if(route==='asr/status')return Response.json({ready:true,model:'SenseVoiceSmall · INT8',device:'浏览器本地'})
   if(route.startsWith('translation/'))return Response.json(await translate(route,value,init?.signal))
   if(route==='video/preview')return preview(value,bi,Number(params.get('width')),Number(params.get('height')))
   throw new Error('当前浏览器无法执行此操作。')

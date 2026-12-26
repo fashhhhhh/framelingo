@@ -8,7 +8,7 @@ export type Cue = {
   id: string; start: number; end: number; zh: string; ja: string
   confirmed: boolean; locked: boolean; changed: boolean; exception: string
   source: 'manual' | 'sample' | 'empty' | 'ai' | 'rule'; version: number; ai?: Attribution
-  original?: {zh:string; start:number; end:number}
+  original?: {zh:string; rawZh?:string; start:number; end:number}
   draft?: {ja:string; model:string; runId:string}
   reviewReason?: string
 }
@@ -82,12 +82,23 @@ export function sample(): Project {
     preferences:{tone:'polite',terms:[{zh:'焖蒸',ja:'蒸らし',variants:['蒸らします']}]}}
 }
 
-export function currentAt(cues: Cue[], time: number) {
-  let last = -1
-  for (let i = 0; i < cues.length && cues[i].start <= time; i++) {
-    if (time < cues[i].end && (last < 0 || cues[last].start < cues[i].start)) last = i
+// Start times are sorted, end times can overlap. Skip every prefix that has ended.
+export function cueLookup(cues:Cue[]) {
+  let end=0
+  const ends=cues.map(c=>end=Math.max(end,c.end))
+  return (time:number)=>{
+    let lo=0,hi=ends.length
+    while(lo<hi){
+      const mid=Math.floor((lo+hi)/2)
+      if(ends[mid]<=time)lo=mid+1
+      else hi=mid
+    }
+    let active=-1
+    for(let i=lo;i<cues.length && cues[i].start<=time;i++){
+      if(time<cues[i].end && (active<0 || cues[i].start>cues[active].start))active=i
+    }
+    return active
   }
-  return last
 }
 export const missing = (c: Cue) => [c.zh, c.ja].some(t => t.split('\n').some(l => !l.trim()) || t.includes('-->'))
 export type Issue = { title: string; text: string }

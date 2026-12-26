@@ -76,6 +76,20 @@ def test_malformed_model_detected(tmp_path):
     assert not verified(bogus,3,"0"*64)
 
 
+def test_early_comma_preferred_to_cutting_a_long_clause():
+    text = "来这里见面，具体的位置就在这座城市新建的那一座火车站旁边。"
+    parts = split_result(text, list(text), [i*.22 for i in range(len(text))], 0, 0, 7200)
+    assert parts[0]["zh"] == "来这里见面，"
+    assert "火车站" in parts[-1]["zh"]
+    assert "".join(p["zh"] for p in parts) == text
+
+
+def test_length_limit_does_not_orphan_last_word():
+    text = "这边是火车站。"
+    parts = split_result(text, list(text), [0, 1, 2, 3, 4, 6, 6.3], 0, 0, 6800)
+    assert parts == [{"start": 0, "end": 6800, "zh": text}]
+
+
 def test_timing_uses_token_offsets():
     line = "第一句。第二句。"
     parts = split_result(line, list(line), [i*.5 for i in range(8)], 800, 800, 4800)

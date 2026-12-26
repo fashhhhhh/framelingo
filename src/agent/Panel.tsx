@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, ChevronsRight, Download, History, ListChecks, LoaderCircle, Play, Settings2, ShieldCheck, Sparkles, Undo2, X } from 'lucide-react'
-import { clock, message, request, type Project } from '../model'
+import { clock, request, type Project } from '../model'
 import { Modal } from '../Modal'
-import { Status } from '../TranslationPanel'
+import { ServiceSettings } from '../TranslationPanel'
 import type { Service } from '../translation'
 import { maxCalls, undoable, type AgentTask, type Row } from './records'
 import type { Agent } from './useAgent'
@@ -95,14 +95,8 @@ function Turn({task:t,agent:a,p,replay,disabled,saved}:Props & {task:AgentTask})
   </div>
 }
 function Connection({close}:{close:()=>void}){
-  const [service,set]=useState<Service>()
-  const [error,warn]=useState('')
-  function refresh(){request('translation/status').then(r=>r.json()).then(set).catch(e=>warn(message(e)))}
-  useEffect(refresh,[])
   return <Modal title="助手模型设置" close={close}>
-    {service && <Status service={service} refresh={refresh}/>}
-    {error&&<p role="alert">{error}</p>}
-    <p>与 AI 翻译共用配置。设置完成后仍需逐次确认。请勿在指令、字幕或术语中填写密钥。</p>
+    <ServiceSettings/>
     <div className="actions end"><button className="primary" onClick={close}>完成设置</button></div>
   </Modal>
 }
@@ -167,7 +161,7 @@ function Activity({a}:{a:Agent}){
 export function AgentPanel(props:Props){
   const {p,agent:a,disabled,starter,pause}=props
   const [settings,configure]=useState(false)
-  const [mode,setMode]=useState(starter==='digits'||starter==='chat'?undefined:starter)
+  const [mode,setMode]=useState(starter==='digits'||starter==='chat'||starter==='optimize'?undefined:starter)
   const [history,setHistory]=useState(false)
   const [opened,markOpened]=useState(a.visible)
   const jump=useRef<string|undefined>(undefined)
@@ -203,9 +197,11 @@ export function AgentPanel(props:Props){
   const start=(id:Starter)=>{
     pause()
     setMenu(false)
-    if(id==='digits')a.submit(digitQuery)
+    if(id==='optimize')a.submit('原字幕优化')
+    else if(id==='digits')a.submit(digitQuery)
     else if(id!=='chat')setMode(id)
   }
+  const remaining=p.cues.filter(c=>!c.locked&&!c.ja.trim()).length
   const model=service?.configured?service.model:'模型设置'
   return <section className="card agent-panel" hidden={!a.visible} id="agent-panel" aria-label="剪辑助手对话">
     <div className="agent-head"><Sparkles/><h2>剪辑助手</h2><Activity a={a}/>
@@ -221,10 +217,8 @@ export function AgentPanel(props:Props){
     {(!mode||a.busy)&&<>
       <div className="agent-list" ref={list} aria-live="polite">
         {welcome?<div className="agent-welcome">
-          <h3>{last?'常用任务':'从哪里开始？'}</h3>
-          <p>可以直接提问，也可以选择下面的任务。</p>
-          {p.cues.some(c=>!c.locked&&!c.ja.trim())&&<button className="bulk-cta" disabled={disabled} onClick={()=>a.submit('翻译全片')}>
-            <Sparkles/>翻译剩余 {p.cues.filter(c=>!c.locked&&!c.ja.trim()).length} 句<ChevronsRight/></button>}
+          {remaining>0&&<button className="bulk-cta" disabled={disabled} onClick={()=>a.submit('翻译全片')}>
+            <Sparkles/>翻译剩余 {remaining} 句<ChevronsRight/></button>}
           <TaskButtons start={start} disabled={disabled}/>
           <small><ShieldCheck/>保护手改、锁定和已确认的译文。</small>
           {last&&<button className="back-tasks" onClick={()=>setMenu(false)}>返回对话</button>}

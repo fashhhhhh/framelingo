@@ -16,7 +16,6 @@ dialog:has(.connection-form) .actions:empty{display:none}
 .connection-form small,.provider.connection-form>small{display:block;font-weight:400;margin:0;overflow-wrap:anywhere}
 .connection-form label small{margin-top:5px}
 .connection-form [role=alert]{margin:0}
-.model-line+.provider{margin-top:10px}
 @media(max-width:520px){
   .dialog-body .connection-form>div:first-child{grid-template-columns:1fr;gap:8px}
   .connection-form .session-key{gap:5px}
@@ -26,7 +25,11 @@ dialog:has(.connection-form) .actions:empty{display:none}
 .provider>small{display:block;margin-top:8px}
 .review-bar,.review-reasons{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .review-bar button,.review-reasons button,.review-warnings button{padding:4px 7px;color:var(--teal);font-size:14px}
-.review-bar button:last-child{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+.review-bar .next-issue{margin-left:auto}
+.issues{margin-top:10px;padding:10px 12px;color:var(--warn);background:#fff6e8;font-size:14px;border-radius:8px;overflow-wrap:anywhere}
+.issues>div{display:flex;align-items:baseline;gap:7px}
+.issues svg{align-self:flex-start;margin-top:2px;width:16px}
+.issues button{font-size:13px;color:var(--teal);padding:4px 0 0 22px}
 .review-bar button.fast{background:#fff0d7;color:#905012}
 .review-bar svg{width:15px}
 .cut,.joined>div,.review-stats{padding:12px 15px;margin:12px 0;border-radius:10px;background:#f1f7f6;overflow-wrap:anywhere}
@@ -40,14 +43,6 @@ dialog:has(.connection-form) .actions:empty{display:none}
 .review-reasons b{width:100%}
 .review-reasons button[aria-pressed=true]{background:var(--teal);color:white}
 .review-stats div{color:var(--warn);font-size:14px}
-@media(min-width:901px) and (max-height:780px){
-  .app .player:not(:fullscreen) .screen{max-height:calc(100dvh - 506px);min-height:140px}
-  .app .inspect{gap:4px}
-  .review-bar button{padding-block:2px}
-}
-@media(min-width:901px) and (max-height:650px){
-  .app .player:not(:fullscreen) .screen{max-height:calc(100dvh - 423px);min-height:124px}
-}
 .review-warnings{max-height:22vh;overflow:auto}
 .review-warnings button{display:block;white-space:normal;text-align:left}
 @media(max-width:1250px){.review-bar{gap:2px}.review-bar button{font-size:13px;padding:3px 5px}}

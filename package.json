@@ -14,10 +14,10 @@
     "test:translation": "playwright test --config playwright.translation.config.ts"
   },
   "dependencies": {
-    "@huggingface/transformers": "3.8.1",
     "lucide-react": "^0.577.0",
     "mediabunny": "1.66.8",
     "opencc-js": "1.4.2",
+    "pinyin-pro": "3.29.5",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

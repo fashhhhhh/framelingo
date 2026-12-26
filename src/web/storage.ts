@@ -48,7 +48,7 @@ export async function projects(path:string,method:string,data:any){
         }
         if(!p || !old)throw new Error('当前浏览器未找到这个项目。')
         if(!action){
-          if(old.trash)throw new Error('项目已移入回收站，可在项目首页恢复。')
+          if(old.trash)throw new Error('项目已移入回收站，可在项目库恢复。')
           result=p
           return
         }

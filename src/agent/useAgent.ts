@@ -18,7 +18,7 @@ function updateCall(r:Run,patch:Partial<Call>){
   calls[calls.length-1]={...calls.at(-1)!,...patch}
   j.t={...j.t,calls}
 }
-export function useAgent({current,update,save}:Bus,play:(i:number)=>void,open:(which:'translate'|'export'|'simplify')=>void){
+export function useAgent({current,update,save}:Bus,play:(i:number)=>void,open:(which:'translate'|'export'|'simplify'|'optimize')=>void){
   const [visible,setVisible]=useState(false)
   const [phase,setPhase]=useState<Phase>()
   const [questions,setQuestions]=useState<Record<string,string>>({})
