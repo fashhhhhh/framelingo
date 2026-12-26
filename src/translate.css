@@ -65,3 +65,12 @@ dialog:has(.ai-tabs),dialog:has(.request-preview){width:min(600px,94vw)}
   .term{grid-template-columns:1fr 1fr 1fr 28px;gap:4px}
   .dialog-body .term input:not([type=file]){padding:8px 4px}
 }
+
+.radios .full-range{grid-column:1/-1;align-items:center}
+.radios .full-range small{display:block}
+.dialog-body .individual{display:inline-flex;align-items:center;gap:5px;font-size:14px;margin-right:16px;color:var(--muted)}
+.dialog-body .individual input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--teal)}
+.batch-preview{max-height:32dvh;overflow:auto;scrollbar-width:thin}
+.batch-preview .target{grid-template-columns:72px 1fr;padding:10px 0;font-size:15px}
+.batch-preview .target+.target{border-top:1px solid var(--line)}
+.batch-preview .target span small{display:block;color:var(--muted);font-size:12px;font-weight:400}

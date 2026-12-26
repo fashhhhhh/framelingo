@@ -1,3 +1,4 @@
+import { shortcut } from './scope'
 import { useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUp, ChevronDown, LayoutGrid, ListFilter, Search } from 'lucide-react'
 import { clock, type Project } from '../model'
@@ -30,7 +31,7 @@ function describe({scope,skip,targets,large,localFix}:Plan){
   if(scope.kind==='play')return n===1?'回放第 '+(scope.indices[0]+1)+' 句':'请指定一句回放'
   if(scope.kind==='search')return '本地查找 · 匹配 '+n+' 句'
   if(!targets.length)return '已跳过 '+n+' 句 · '+[...skip.values()][0]
-  const action=localFix?'本地修正':scope.kind==='review'?'AI 复核':'AI 改写'
+  const action=scope.kind==='chat'?'只读问答':localFix?'本地修正':scope.kind==='review'?'AI 复核':'AI 改写'
   return action+' '+(targets.length===1?'第 '+(targets[0]+1):targets.length)+' 句'+(skip.size?' · 跳过 '+skip.size+' 句':'')+(!localFix?' · 先预览':'')
 }
 
@@ -59,7 +60,7 @@ export function TaskForm({p,agent:a,disabled,mode,close,pause}:Props & {mode:Mod
     field==='连续多句'&&bad(p,bounds)?'请输入第 1 至 '+p.cues.length+' 句之间的有效范围':''
   const area=field==='当前句'?current(p):field==='连续多句'?bounds:undefined
   const goal=find?(field==='关键词'?'查找包含“'+word+'”的字幕':field==='时间段'?'查找 '+time.join(' 到 ')+' 的字幕':'显示选区的字幕'):
-    (field==='时间段'?time.join(' 到 ')+'，':'')+(mode==='review'?'只读复核语义，':'')+text.trim()
+    (field==='时间段'?time.join(' 到 ')+'，':'')+(mode==='review'?'只读复核语义，':'润色日译，')+text.trim()
   const plan=planTask(p,goal,a.previous,area?select(area):undefined)
   const {scope,skip,targets,large}=plan
   const mismatch=scope.kind!==(find?'search':mode==='review'?'review':'rewrite')
@@ -127,6 +128,7 @@ export function Composer(props:Props & {menu:boolean;toggleMenu:()=>void}){
   const invalid=!!area&&bad(p,area)
   const goal=text.trim()
   const plan=useMemo(()=>goal&&!responding&&!invalid?planTask(p,goal,a.previous,area?select(area):undefined):null,[p,goal,responding,invalid,area,a.previous])
+  const tool=!responding&&!area?shortcut(goal):undefined
   const blocked=disabled||a.busy||!goal||invalid
   function submit(){
     if(blocked)return
@@ -147,11 +149,11 @@ export function Composer(props:Props & {menu:boolean;toggleMenu:()=>void}){
       <small>仅限本次任务。邻句只读，回传仍需确认。</small>
     </div>}
     <div className="agent-compose">
-      <div className="compose-status" role="status">{responding?'补充上轮语境 · 范围不变':invalid?'选区无效，请检查句序':plan?describe(plan):<>
+      <div className="compose-status" role="status">{responding?'补充上轮语境 · 范围不变':invalid?'选区无效，请检查句序':tool?({translate:'打开整片翻译',export:'打开导出选项',simplify:'预览简体副本'})[tool]:plan?describe(plan):<>
         <span>当前第 {p.selected+1} 句</span><code>{clock(p.cues[p.selected].start)}</code>
       </>}</div>
       <textarea ref={input} rows={2} value={text} onChange={e=>write(e.target.value)} maxLength={480} aria-label="助手指令"
-        placeholder={responding?'补充上一轮缺少的语境…':disabled?'请先完成当前翻译…':'输入任务，如“精简第 6 至 8 句”'}
+        placeholder={responding?'补充上一轮缺少的语境…':disabled?'请先完成当前翻译…':'问问译法，或说“翻译全片”“再自然一点”'}
         onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();submit()}}}/>
       <div className="compose-actions">
         {!!p.agentTasks?.length&&<button aria-label="常用任务" aria-expanded={menu} onClick={toggleMenu}><LayoutGrid/>任务</button>}

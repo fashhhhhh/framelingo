@@ -32,9 +32,10 @@ export function RecognitionLog({cues,run,close,initial}:{initial?:Project['initi
     <div className="local-info"><AudioLines/><div><b>{run.model} · {run.device}</b>
       <small>{run.engine}　{new Date(run.at).toLocaleString('zh-CN',{hour12:false})}</small></div></div>
     <dl className="asr-stats">{[['音轨时长',seconds(run.audioMs)],['处理总耗时',seconds(run.totalMs)],
-      ['识别分段',segments+' 句'],['中文已修改',texts+' 句'],['时间已调整',timings+' 句']].map(([k,v])=>
+      ['识别分段',segments+' 句'],['与原文不同',texts+' 句'],['时间已调整',timings+' 句']].map(([k,v])=>
       <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     {initial && <p>原稿有 {resegmented} 句已重新断句，不计入逐句文字和时间改动。</p>}
+    <p>统计包含繁简转换。可在「修改原文」中核对转写原文。</p>
     <p>提取音轨 {run.extractMs} 毫秒，加载模型 {run.loadMs} 毫秒，识别与分段 {run.recognitionMs} 毫秒。总耗时还包括读取文件和启动进程。</p>
     <p>改动按当前稿与识别原稿的差异逐句统计，恢复原稿后不再计入。统计文件不含文件名、字幕和音视频。</p>
     <div className="actions end"><button onClick={close}>返回校对</button>
@@ -120,6 +121,10 @@ export function ImportDialog({close,open,current,initialFiles}:Props) {
     if(movie)chooseMedia(movie)
     if(sub)void inspect(sub)
   }
+  async function showTranscript(result:Preview,signal:AbortSignal){
+    const {simplified}=await import('./simplify')
+    if(!signal.aborted)setPreview({...result,cues:simplified(result.cues)})
+  }
   async function recognize(){
     if(!media || !video?.duration || !status?.ready || busy || srt)return
     const controller=new AbortController()
@@ -131,7 +136,7 @@ export function ImportDialog({close,open,current,initialFiles}:Props) {
       try{
         const {transcribe}=await import('./web/recognize')
         const result=await transcribe(media,video.duration,signal,setProgress)
-        if(!signal.aborted)setPreview(result)
+        await showTranscript(result,signal)
       }catch(e){if(!signal.aborted)setError(message(e))}
       finally{active.current=null;setProgress(undefined)}
       return
@@ -155,7 +160,7 @@ export function ImportDialog({close,open,current,initialFiles}:Props) {
     try{
       const response=await request(path,{method:'POST',body:media,signal,headers:{'Content-Type':'video/mp4'}})
       const data:Preview=await response.json()
-      if(!signal.aborted)setPreview(data)
+      await showTranscript(data,signal)
     }catch(e){
       if(!signal.aborted)setError(message(e))
     }finally{
@@ -210,7 +215,7 @@ export function ImportDialog({close,open,current,initialFiles}:Props) {
       <b>{phases[progress.phase]}{!pages && ['reading','recognizing'].includes(progress.phase) && ' · '+progress.percent+'%'}</b>
       <small>{pages?'音视频不会上传。首次加载约 65 MB，识别可能需要几分钟。可随时取消。':progress.phase==='recognizing'?'已分出 '+progress.count+' 句，完成后可校正中文。':'取消或关闭窗口将停止任务并清理临时文件。'}</small>
     </div></div> : preview ? <div className="local-info" role="status"><Check/><div>
-      <b>{preview.asr?'已识别':'已导入'} {preview.cues.length} 句{preview.asr?' · 用时 '+(preview.asr.totalMs/1000).toFixed(2)+' 秒':''}</b>
+      <b>{preview.asr?'已识别':'已导入'} {preview.cues.length} 句{preview.asr?' · 简体中文 · 用时 '+(preview.asr.totalMs/1000).toFixed(2)+' 秒':''}</b>
       <small>{clock(preview.cues[0].start,true)} 至 {clock(preview.cues.reduce((t,c)=>Math.max(t,c.end),0),true)}</small>
       {preview.duplicate && <div>发现重复序号，将按文件顺序重新编号。</div>}
       {preview.asr && <small>请先回听并校正中文，再使用 AI 翻译。</small>}

@@ -1,3 +1,4 @@
+import { shortcut } from './scope'
 import { useEffect, useRef, useState } from 'react'
 import { message, request, type Project } from '../model'
 import { jsonBody, why, type Preview, type Usage } from '../translation'
@@ -17,7 +18,7 @@ function updateCall(r:Run,patch:Partial<Call>){
   calls[calls.length-1]={...calls.at(-1)!,...patch}
   j.t={...j.t,calls}
 }
-export function useAgent({current,update,save}:Bus,play:(i:number)=>void){
+export function useAgent({current,update,save}:Bus,play:(i:number)=>void,open:(which:'translate'|'export'|'simplify')=>void){
   const [visible,setVisible]=useState(false)
   const [phase,setPhase]=useState<Phase>()
   const [questions,setQuestions]=useState<Record<string,string>>({})
@@ -109,9 +110,19 @@ export function useAgent({current,update,save}:Bus,play:(i:number)=>void){
       j.t={...j.t,status:'running',summary:'',steps:[...j.t.steps,'用户补充语境']}
       return launch(j,j.goal)
     }
+    const tool=shortcut(goal,selection)
+    if(tool)return open(tool)
     latest.current=latest.current?.projectId===p.id?latest.current:undefined
     const start=begin(p,goal,latest.current,neighbors,selection)
-    if('job' in start)launch(start.job,goal)
+    if('job' in start){
+      const prev=latest.current
+      if(start.job.t.kind==='chat' && prev?.kind==='chat' && questions[prev.id] &&
+        prev.rows.length===start.job.targets.length && prev.rows.every((r,i)=>{
+          const c=p.cues[start.job.targets[i]]
+          return r.cueId===c.id&&r.version===c.version
+        }))start.job.prior={question:questions[prev.id],answer:prev.summary}
+      launch(start.job,goal)
+    }
     else{
       conclude(start.project,goal)
       if(start.play!==undefined)play(start.play)

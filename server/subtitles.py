@@ -165,7 +165,7 @@ class AgentTask(Record):
     id: UUID
     projectId: UUID
     at: str
-    kind: Literal["search", "play", "rewrite", "review", "undo", "clarify"]
+    kind: Literal["chat", "search", "play", "rewrite", "review", "undo", "clarify"]
     status: Literal["running", "done", "stopped", "question"]
     summary: str
     prompt: str

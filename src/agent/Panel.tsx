@@ -9,7 +9,7 @@ import type { Agent } from './useAgent'
 import { Composer, TaskForm } from './Composer'
 import { digitQuery, TaskButtons, type Starter } from './Starters'
 
-const kinds={rewrite:'改写日译',search:'查找字幕',play:'定位回放',review:'只读复核',clarify:'确认范围',undo:'撤销修改'}
+const kinds={chat:'字幕问答',rewrite:'改写日译',search:'查找字幕',play:'定位回放',review:'只读复核',clarify:'确认范围',undo:'撤销修改'}
 const labels={found:'匹配',pending:'待处理',skipped:'已跳过',kept:'保留原句',advice:'建议',applied:'已采用',restored:'已恢复',conflict:'有冲突'}
 export function AgentToggle({agent:a}:{agent:Agent}){
   return <button className="agent-toggle" aria-label="剪辑助手" title="查找字幕、复核语义或润色日译" aria-expanded={a.visible} aria-controls="agent-panel"
@@ -74,7 +74,7 @@ function Turn({task:t,agent:a,p,replay,disabled,saved}:Props & {task:AgentTask})
   return <div className="agent-turn" data-task={t.id}>
     <div className="agent-user">{a.questions[t.id]||kinds[t.kind]}</div>
     <div className="agent-response">
-      <strong>{running?'已选 '+t.rows.length+' 句 · 跳过 '+skipped.length+' 句':reverted?'本次改动已撤销':t.summary}</strong>
+      <strong className={t.kind==='chat'&&!running?'chat-text':''}>{running?'已选 '+t.rows.length+' 句 · 跳过 '+skipped.length+' 句':reverted?'本次改动已撤销':t.summary}</strong>
       {running && <div className="agent-stage">{t.steps.at(-1)}</div>}
       {running&&!!skipped.length&&<div className="skip-list">{skipped.map(r=><div key={r.cueId}>第 {r.number} 句 · {r.reason}</div>)}</div>}
       {running&&<div className="pending-targets">
@@ -84,8 +84,8 @@ function Turn({task:t,agent:a,p,replay,disabled,saved}:Props & {task:AgentTask})
         </div>)}
         {pending.length>3&&<small>可在请求正文查看全部目标句。</small>}
       </div>}
-      {(running?[]:all?t.rows:t.rows.slice(0,3)).map(r=><Result key={r.cueId} r={r} p={p} replay={replay}/>)}
-      {!running&&t.rows.length>3 && <button className="agent-more" onClick={()=>setAll(!all)}>{all?'收起结果':'查看全部 '+t.rows.length+' 句'}<ChevronDown/></button>}
+      {(running||t.kind==='chat'?[]:all?t.rows:t.rows.slice(0,3)).map(r=><Result key={r.cueId} r={r} p={p} replay={replay}/>)}
+      {!running&&t.kind!=='chat'&&t.rows.length>3 && <button className="agent-more" onClick={()=>setAll(!all)}>{all?'收起结果':'查看全部 '+t.rows.length+' 句'}<ChevronDown/></button>}
       <div className="agent-turn-end">
         <Trace task={t}/>
         {undoable(t) && <button className="agent-revert" disabled={a.busy||disabled} onClick={()=>a.revert(t.id)} title={saved?'逐句检查后恢复':'保存完成后仍可撤销'}>
@@ -121,7 +121,7 @@ function Approval({agent:a,settings,leaveForm}:{agent:Agent;settings:()=>void;le
   const data=JSON.parse(body.messages[1].content)
   const count=maxCalls-data.remainingIncludingThis+1
   const nums=data.targets.map((t:{number:number})=>t.number).join('、')
-  const title='第 '+count+' 次请求 · '+(data.toolResults.length?'回传工具结果':data.mode==='review'?'只读复核':'选择工具或改写')
+  const title='第 '+count+' 次请求 · '+(data.toolResults.length?'回传工具结果':data.mode==='chat'?'字幕问答':data.mode==='review'?'只读复核':'选择工具或改写')
   const neighbors=data.toolResults.flatMap((v:{context?:{number:number}[]})=>v.context?.map(x=>'#'+x.number)??[])
   const terms=data.toolResults.flatMap((v:{terms?:{zh:string}[]})=>v.terms?.map(x=>x.zh)??[])
   return <div className="agent-approval">
@@ -129,6 +129,7 @@ function Approval({agent:a,settings,leaveForm}:{agent:Agent;settings:()=>void;le
     {view.configured?<div className="agent-service">{view.providerName || new URL(view.endpoint).host} · {view.model}</div>:
       <div className="agent-service">尚未配置模型，当前未发送。</div>}
     <div>第 {nums} 句 · 中文、已有日译、目标与检查结果</div>
+    {data.prior&&<div>包含同一范围的上一轮问答</div>}
     {!!neighbors.length && <div>只读邻句中文 · {neighbors.join('、')}</div>}
     {!!terms.length && <div>命中术语及变体 · {terms.join('、')}</div>}
     {data.toolResults.some((v:{results?:unknown})=>v.results) && <div>包含上轮候选及本地试检结果</div>}
@@ -142,6 +143,7 @@ function Approval({agent:a,settings,leaveForm}:{agent:Agent;settings:()=>void;le
     {detail && <Modal title={title} close={()=>show(false)}>
       <p>{view.endpoint || '尚未启用服务'} · {view.model}</p>
       <div className="request-preview agent-preview"><div><small>用户目标</small>{data.goal}</div>
+        {data.prior&&<div><small>上轮问答</small><span>{data.prior.question}<br/>{data.prior.answer}</span></div>}
         {data.targets.map((t:{number:number;zh:string;ja:string})=><div key={t.number} className="target">
           <small>第 {t.number} 句</small><span>{t.zh}<br/>{t.ja}</span></div>)}
         {data.toolResults.map((v:{context?:{number:number;zh:string}[];terms?:{zh:string;ja:string;variants:string[]}[]},i:number)=>
@@ -219,10 +221,12 @@ export function AgentPanel(props:Props){
     {(!mode||a.busy)&&<>
       <div className="agent-list" ref={list} aria-live="polite">
         {welcome?<div className="agent-welcome">
-          <h3>{last?'常用任务':'想处理哪些字幕？'}</h3>
-          <p>选一个任务开始，或在下方直接描述需求。</p>
+          <h3>{last?'常用任务':'从哪里开始？'}</h3>
+          <p>可以直接提问，也可以选择下面的任务。</p>
+          {p.cues.some(c=>!c.locked&&!c.ja.trim())&&<button className="bulk-cta" disabled={disabled} onClick={()=>a.submit('翻译全片')}>
+            <Sparkles/>翻译剩余 {p.cues.filter(c=>!c.locked&&!c.ja.trim()).length} 句<ChevronsRight/></button>}
           <TaskButtons start={start} disabled={disabled}/>
-          <small><ShieldCheck/>锁定、手改和已确认的译文会保留。调用模型前会请你核对发送内容。</small>
+          <small><ShieldCheck/>保护手改、锁定和已确认的译文。</small>
           {last&&<button className="back-tasks" onClick={()=>setMenu(false)}>返回对话</button>}
         </div>:<>
           {tasks.length>limit && <button className="agent-more" onClick={()=>{jump.current=tasks[Math.max(0,tasks.length-limit-8)].id;more(limit+8)}}>查看更早的记录</button>}

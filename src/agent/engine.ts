@@ -1,12 +1,12 @@
 import { checks, type Project } from '../model'
 import { defaults, termMatches } from '../translation'
 import { checkCandidate, evidence, numeric } from './quality'
-import { instruction, parseAction, type Action } from './protocol'
+import { chatInstruction, instruction, parseAction, type Action } from './protocol'
 import { resolve, type Selection } from './scope'
 import { commit, fresh, maxCalls, maxTargets, protection, record, row, task, undo, type AgentTask, type Proposal } from './records'
 
 export type Job={
-  snapshot:Project; t:AgentTask; goal:string; targets:number[]; neighbors:boolean
+  prior?:{question:string;answer:string};snapshot:Project; t:AgentTask; goal:string; targets:number[]; neighbors:boolean
   reads:Set<number>; context:Map<string,string[]>; pending:Set<string>
   outputs:unknown[];seen:Set<string>;candidates:Map<string,Proposal>
 }
@@ -16,11 +16,11 @@ export function planTask(p:Project,goal:string,previous?:AgentTask,selection?:Se
   const scope=resolve(p,goal,previous,selection)
   const {indices,kind}=scope
   const targets:number[]=[],skip=new Map<number,string>(),proposals=new Map<string,Proposal>()
-  const modelTask=kind==='rewrite'||kind==='review'
-  const large=modelTask && indices.length>maxTargets
+  const modelTask=kind==='chat'||kind==='rewrite'||kind==='review'
+  const large=modelTask && kind!=='chat' && indices.length>maxTargets
   if(modelTask && !large){
     for(const i of indices){
-      const c=p.cues[i],reason=kind==='rewrite'?protection(c):!c.ja.trim()?'缺少日译':''
+      const c=p.cues[i],reason=kind==='rewrite'?protection(c):kind!=='chat'&&!c.ja.trim()?'缺少日译':''
       if(reason)skip.set(i,reason)
       else targets.push(i)
     }
@@ -78,12 +78,12 @@ export function payload(j:Job){
     const c=p.cues[i]
     return {cueId:c.id,number:i+1,zh:c.zh,ja:c.ja,durationMs:c.end-c.start,evidence:evidence(p,i)}
   })
-  const data={goal:j.goal,mode:j.t.kind,tone:(p.preferences||defaults).tone==='plain'?'常体':'敬体',
+  const data={goal:j.goal,prior:j.prior,mode:j.t.kind,tone:(p.preferences||defaults).tone==='plain'?'常体':'敬体',
     contextScope:j.neighbors?'允许前后各一句':'仅限所选目标',targets,pendingIds:[...j.pending],
     toolResults:j.outputs,remainingIncludingThis:maxCalls-j.t.calls.length}
   const content=JSON.stringify(data)
   if(content.length>100000)throw new Error('请求过长，请缩小字幕范围。')
-  return {instruction,content,cueId:targets[0].cueId}
+  return {instruction:j.t.kind==='chat'?chatInstruction:instruction,content,cueId:targets[0].cueId}
 }
 
 function fingerprint(a:Action){
@@ -102,6 +102,13 @@ export function stop(j:Job,p:Project,reason:string,question=false){
 export function advance(j:Job,p:Project,raw:string,model:string):Project|undefined{
   if(!validJob(j,p))throw new Error(expired)
   const a=parseAction(raw,j.pending)
+  if(j.t.kind==='chat'){
+    if(a.tool==='answer'){
+      return record(p,{...j.t,status:'done',summary:a.text.trim(),steps:[...j.t.steps,'只读问答'],
+        rows:j.t.rows.map(r=>({...r,state:'kept',reason:'问答参考'}))})
+    }
+    if(a.tool!=='context'&&a.tool!=='terms')throw new Error('问答仅支持读取资料和回答，未修改字幕。')
+  }else if(a.tool==='answer')throw new Error('本轮需要校对动作，未写入。')
   const key=fingerprint(a)
   if(j.seen.has(key))throw new Error('重复动作没有新进展，已停止。')
   j.seen.add(key)

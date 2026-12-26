@@ -13,6 +13,7 @@ async function load(p:Page,...texts:string[]){
   await saved(p)
 }
 async function authorize(p:Page,n:number){
+  if(await p.getByLabel('逐句确认').count())await p.getByLabel('逐句确认').check()
   await btn(p,'预览发送内容').click()
   for(let i=0;i<n;i++){
     if(i)await expect(p.getByText('确认下一次请求')).toBeVisible()
@@ -70,6 +71,7 @@ test('fill skips manual text, retry only missing failed cue, history has no subt
   expect(ids).toHaveLength(3)
   expect(ids[0]).not.toBe(ids[1])
   expect(ids[0]).toBe(ids[2])
+  await btn(page,'项目记录').click()
   await btn(page,'调用记录 3').click()
   await expect(page.locator('.attempts')).toContainText('返回编号不符')
   await expect(page.locator('.attempts')).toContainText('0.00015')
@@ -160,6 +162,7 @@ test('reload during an approved request never resubmits any part of the job',asy
   await authorize(page,1)
   await sent
   await page.reload()
+  await btn(page,'项目记录').click()
   await btn(page,'调用记录 1').click()
   await expect(page.locator('.attempts')).toContainText('已中断')
   await expect(btn(page,'只重试失败的 1 句')).toBeVisible()

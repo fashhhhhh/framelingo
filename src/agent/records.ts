@@ -1,9 +1,9 @@
 import { id, type Cue, type Project } from '../model'
 import { defaults, termMatches, type Usage } from '../translation'
 
-export const promptVersion='fl.agent.2'
+export const promptVersion='fl.agent.3'
 export const maxCalls=5
-export const maxTargets=24
+export const maxTargets=64
 export type Call=Usage & {model:string;provider:string;outcome:string}
 export type Row={
   cueId:string;number:number;version:number;start:number
@@ -11,7 +11,7 @@ export type Row={
   reason:string;check?:string;before?:Cue;after?:Cue;undone?:boolean
 }
 export type AgentTask={
-  id:string;projectId:string;at:string;kind:'search'|'play'|'rewrite'|'review'|'undo'|'clarify'
+  id:string;projectId:string;at:string;kind:'chat'|'search'|'play'|'rewrite'|'review'|'undo'|'clarify'
   status:'running'|'done'|'stopped'|'question';summary:string;prompt:string
   steps:string[];rows:Row[];calls:Call[];undoOf?:string;ms:number
 }

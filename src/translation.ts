@@ -22,10 +22,10 @@ export type Service = {
   model:string; configured:boolean; local:boolean; endpoint:string; prompt:string
   inputRate?:number; outputRate?:number; providerName?:string
 }
-export type Item = {cueId:string; partnerId?:string; number:number; body:{model:string; messages:{role:string;content:string}[]}}
+export type Item = {members?:{cueId:string;number:number}[]; cueId:string; partnerId?:string; number:number; body:{model:string; messages:{role:string;content:string}[]}}
 export type Preview = Service & {batch:string|null; items:Item[]}
 export type Plan = {snapshot:Project; preview:Preview; mode:Mode; strategy:Strategy}
-export type Answer = Usage & {cueId:string; number:number; ja?:string; partnerJa?:string; failure?:string}
+export type Answer = Usage & {content?:string;cueId:string; number:number; ja?:string; partnerJa?:string; failure?:string}
 
 const failures:Record<string,string>={
   auth:'鉴权失败，请检查当前服务的密钥与权限', balance:'服务额度不足', model:'找不到模型或服务地址',
@@ -149,3 +149,22 @@ export function retryable(p:Project){
 export const jsonBody = (data:unknown) => ({
   method:'POST',body:JSON.stringify(data),headers:{'Content-Type':'application/json'},
 })
+
+export function batchResult(raw:string|undefined,members:NonNullable<Item['members']>):string[]|string{
+  if(!raw)return 'format'
+  try{
+    // JSON.parse alone would silently accept duplicate keys.
+    if(Array.from(raw.matchAll(/"(?:[^"\\]|\\.)*"\s*:/g)).length!==1+members.length*2)return 'format'
+    const data=JSON.parse(raw)
+    if(!Array.isArray(data.items)||Object.keys(data).length!==1||data.items.length!==members.length)return 'mismatch'
+    const texts:string[]=[]
+    for(const [i,row] of data.items.entries()){
+      if(!row||Object.keys(row).length!==2||row.id!==members[i].number)return 'mismatch'
+      if(typeof row.ja!=='string'||!row.ja.trim())return 'empty'
+      const ja=row.ja.trim().replace(/\r\n/g,'\n')
+      if(/-->|[\x00-\x09\x0b-\x1f\ud800-\udfff]/u.test(ja)||ja.split('\n').some((line:string)=>!line.trim()))return 'format'
+      texts.push(ja)
+    }
+    return texts
+  }catch{return 'format'}
+}

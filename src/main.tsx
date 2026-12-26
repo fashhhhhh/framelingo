@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Scissors, Undo2, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, CircleAlert, Download, Focus, FolderOpen, Keyboard, LoaderCircle, Plus, SlidersHorizontal, Languages, X } from 'lucide-react'
+import { History, Scissors, Undo2, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, CircleAlert, Download, Focus, FolderOpen, Keyboard, LoaderCircle, Plus, SlidersHorizontal, Languages, X } from 'lucide-react'
 import { applyPreferences, failed } from './translation'
 import { useTranslation } from './useTranslation'
 import { useAgent } from './agent/useAgent'
@@ -27,11 +27,12 @@ import './review.css'
 import './agent/agent.css'
 
 const filters = ['全部','有疑点','未翻译','已确认'] as const
-type Panel = 'library'|'import'|'export'|'source'|'time'|'exception'|'rename'|'help'|'translation'|'recognition'|'guide'|'segments'|'review'|null
+type Panel = 'simplify'|'library'|'import'|'export'|'source'|'time'|'exception'|'rename'|'help'|'translation'|'recognition'|'guide'|'segments'|'review'|null
 
 type Session={initial:Project; file?:File; starter?:Starter}
 function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:File)=>void}) {
   const {project:p,current,status,error,update,save,open,version,renamed} = useProject(initial)
+  const [records,setRecords]=useState(false)
   const [panel, setPanel] = useState<Panel>(null)
   const [entry,setEntry]=useState<TranslationEntry>({tab:'translate'})
   const [filter,setFilter]=useState(0)
@@ -80,7 +81,18 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
     notify(text)
     noticeTimer.current=window.setTimeout(()=>notify(''),4400)
   }
-  function close(){setPanel(null)}
+  const [copy,setCopy]=useState<ReturnType<typeof import('./simplify').simplifiedCopy>>()
+  async function convert(){
+    try{
+      const {simplifiedCopy}=await import('./simplify')
+      if(current.current!==p)return toast('内容已更新，请再试一次。')
+      const next=simplifiedCopy(p)
+      if(!next.changed.length)return toast('中文原文已是简体，无需转换。')
+      setCopy(next)
+      show('simplify')
+    }catch{toast('简体词典加载失败，请检查连接后重试。')}
+  }
+  function close(){setCopy(undefined);setPanel(null)}
   const ai=useTranslation({current,update,save},toast)
   function replay(i:number){
     setFilter(0)
@@ -89,7 +101,11 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
     else toast('已定位到字幕，关联视频后可回放。')
     if(window.innerWidth<=900)document.querySelector(media?'.player':'.editor')?.scrollIntoView({block:'start'})
   }
-  const agent=useAgent({current,update,save},replay)
+  const agent=useAgent({current,update,save},replay,which=>{
+    if(which==='translate')translate()
+    else if(which==='simplify')void convert()
+    else show('export')
+  })
   useEffect(()=>{
     if(starter)agent.setVisible(true)
     if(starter==='digits')agent.submit(digitQuery)
@@ -231,8 +247,9 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
   const nextReview=groups[0].find(i=>i>n&&!p.cues[i].confirmed)??p.cues.findIndex(c=>!c.confirmed)
   const jump=(i:number)=>{setFilter(0);select(i)}
   function nextTask(){
-    if(firstBlank!==undefined)
-      return {hint:'先核对中文，再翻译剩余 '+groups[2].length+' 句。',action:'设置翻译',click:()=>translate()}
+    const remaining=groups[2].filter(i=>!p.cues[i].locked).length
+    if(remaining)
+      return {hint:'剩余 '+remaining+' 句，一次确认后自动翻译。',action:'整片翻译',click:()=>translate()}
     if(groups[1].length){
       const tip=flagged[n]&&issues[n].some(item=>item.title==='数字不一致')
         ?'请核对数值和单位，可用剪辑助手检查全片。':'还有 '+groups[1].length+' 句需要核对。'
@@ -259,8 +276,8 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
         <span>{saving?'保存中':error?'保存失败':(pages?'已保存至浏览器':'已保存至本机')}</span>
       </button>
       <button className="library-btn" disabled={busy} aria-label="本机项目" title="打开本机项目" onClick={showLibrary}><FolderOpen/><span>项目</span></button>
-      <button className="outline" disabled={busy} onClick={()=>show('import')}><Plus/>导入视频 / 字幕</button>
-      <button className="outline ai-button" title="生成日译或批量重译" disabled={busy} onClick={()=>translate()}><Languages/>AI 翻译</button>
+      <button className="outline import-tool" aria-label="导入视频 / 字幕" title="导入视频或字幕" disabled={busy} onClick={()=>show('import')}><Plus/>导入</button>
+      <button className="outline ai-button" aria-label="AI 翻译" title="翻译未翻译的字幕，或重译当前句" disabled={busy} onClick={()=>translate()}><Languages/>AI 翻译</button>
       <AgentToggle agent={agent}/>
       <button className="primary" title="导出 MP4 视频或 SRT 字幕" disabled={busy} onClick={()=>show('export')}><Download/>导出</button>
     </div></header>
@@ -299,6 +316,7 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
       </aside>
       <section className="card editor">
         <div className="section-title"><h1>字幕校对</h1>
+          <button className="convert-script" disabled={busy} onClick={convert} title="另存简体中文副本">转为简体</button>
           <div className="progress" aria-label="确认进度"><i style={{width:100*done/p.cues.length+'%'}}/></div>
           <code>已确认 {done} / {p.cues.length}</code>
         </div>
@@ -319,10 +337,16 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
     </main>
     <footer>
       <button disabled={busy} className="prefs" onClick={()=>translate({tab:'settings'})}><SlidersHorizontal/>口吻与术语<span> · {p.preferences?.tone==='plain'?'常体':'敬体'} · {p.preferences?.terms.length||0} 个术语</span></button>
+      <div className="record-menu" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setRecords(false)}}
+        onKeyDown={e=>{if(e.key==='Escape')setRecords(false)}}>
+        <button aria-expanded={records} onClick={()=>setRecords(!records)}><History/>项目记录<ChevronDown/></button>
+        {records&&<div className="record-list" onClick={()=>setRecords(false)}>
       {p.asr && <button onClick={()=>show('recognition')}>转写记录</button>}
       <button disabled={busy} onClick={()=>translate({tab:'history'})}>调用记录 {p.attempts?.length||0}</button>
       <button onClick={()=>show('review')}>校对记录</button>
-      <button onClick={()=>show('help')}><Keyboard/>键盘快捷键</button>
+        </div>}
+      </div>
+      <button onClick={()=>show('help')} aria-label="键盘快捷键" title="键盘快捷键"><Keyboard/><span>快捷键</span></button>
       <button onClick={()=>show('guide')}><BookOpen/>使用指南</button>
     </footer>
     {notification && <div className="toast" role="status">{notification}<button aria-label="隐藏提示" onClick={()=>notify('')}><X/></button></div>}
@@ -334,6 +358,14 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
       <ReviewRequest queued plan={ai.approval.plan} back={ai.stop} send={ai.approval.allow}/>
     </Modal>}
     {panel==='segments' && <Segments p={p} position={player.current?.position()??0} close={close} apply={applySegments}/>}
+    {panel==='simplify' && copy && <Modal title="转为简体" close={close}>
+      <p>将 {copy.changed.length} 句中文转为简体，另存为「{copy.project.name}」。原项目保持不变。</p>
+      <div className="request-preview">{copy.changed.slice(0,4).map(i=><div key={i}>
+        <small>第 {i+1} 句</small><span>{p.cues[i].zh}<br/>{copy.project.cues[i].zh}</span></div>)}</div>
+      <p>副本保留时间轴、日译和锁定状态。受影响的译文需重新核对。</p>
+      <div className="actions end"><button onClick={close}>取消</button>
+        <button className="primary" onClick={async()=>{if(await open(copy.project)){close();setFilter(0);toast('已打开简体副本。')}}}>创建简体副本</button></div>
+    </Modal>}
     {panel==='review' && <Review p={p} close={close} change={change} move={i=>{close();jump(i)}}/>}
     {panel==='library' && <Projects close={close} open={load} current={p.id}
       revision={version.current} renamed={renamed} leave={()=>home(p.id)} add={()=>show('import')}/>}

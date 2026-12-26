@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { id, request, type Project } from './model'
-import { applicable, why, jsonBody, setAttempt, writeTranslation,
+import { batchResult, applicable, why, jsonBody, setAttempt, writeTranslation,
   type Answer, type Attempt, type Item, type Plan } from './translation'
 
 type Bus = {current:{current:Project}; update:(p:Project)=>void; save:()=>Promise<boolean>}
@@ -74,7 +74,7 @@ export function useTranslation({current,update,save}:Bus, toast:(msg:string)=>vo
     const job:Job={key,stop:false,unloading:false,abort:new AbortController()}
     active.current=job
     setSummary(null)
-    const total=preview.items.length
+    const total=preview.items.reduce((sum,it)=>sum+(it.members?.length||1),0)
     let complete=0, success=0, failed=0, stale=0
     let blocked='',firstFailure=''
     try {
@@ -83,15 +83,21 @@ export function useTranslation({current,update,save}:Bus, toast:(msg:string)=>vo
         setProgress({number:item.number,complete,total,failed})
         const attempt:Attempt={runId:id(),cueId:item.cueId,partnerId:item.partnerId,at:new Date().toISOString(),model:preview.model,
           provider:new URL(preview.endpoint).host,strategy,prompt:preview.prompt,ms:0,state:'running',reason:''}
-        if(!applicable(plan,item,current.current)) {
-          update(setAttempt(current.current,{...attempt,state:'stale',reason:'stale'}))
-          stale++; complete++; continue
+        const targets:Item[]=item.members?.map(m=>({...m,body:item.body}))||[item]
+        const attempts=targets.map((t,i)=>i?{...attempt,cueId:t.cueId,runId:id()}:attempt)
+        const fresh=()=>targets.every(t=>applicable(plan,t,current.current))
+        const markAll=(state:Attempt['state'],reason:string)=>{
+          update(attempts.reduce((p,a)=>setAttempt(p,{...a,state,reason}),current.current))
         }
-        if(blocked) {
-          update(setAttempt(current.current,{...attempt,state:'failed',reason:'skipped'}))
-          failed++; complete++; continue
+        if(!fresh()){
+          markAll('stale','stale')
+          stale+=targets.length;complete+=targets.length;continue
         }
-        if(index>0){
+        if(blocked){
+          markAll('failed','skipped')
+          failed+=targets.length;complete+=targets.length;continue
+        }
+        if(index>0 && !item.members){
           const accepted=await new Promise<boolean>(resolve=>{
             pending.current=resolve
             setApproval({plan:{...plan,preview:{...preview,items:[item]}},allow:()=>resolve(true)})
@@ -100,11 +106,15 @@ export function useTranslation({current,update,save}:Bus, toast:(msg:string)=>vo
           setApproval(null)
           if(!accepted || job.stop)break
         }
-        update(setAttempt(current.current,attempt))
+        markAll('running','')
         const saved=await save()
         if(!saved) blocked='save'
         let result:Answer={cueId:item.cueId, number:item.number, ms:0}
-        if(!job.stop && saved && applicable(plan,item,current.current)) {
+        if(saved && !job.stop && !fresh()){
+          markAll('stale','stale')
+          stale+=targets.length;complete+=targets.length;continue
+        }
+        if(!job.stop && saved) {
           try {
             const res=await request('translation/'+key+'/run',{
               ...jsonBody({cueId:item.cueId,approved:true}),signal:job.abort.signal})
@@ -115,31 +125,39 @@ export function useTranslation({current,update,save}:Bus, toast:(msg:string)=>vo
         }
         if(job.unloading || current.current.id!==plan.snapshot.id)break
         const {ms,inputTokens,outputTokens,estimatedCny}=result
-        const record={...attempt,ms,inputTokens,outputTokens,estimatedCny}
-        const value=current.current
-        if(job.stop || result.failure==='canceled') {
-          update(setAttempt(value,{...record,state:'canceled',reason:'canceled'}))
+        let value=current.current
+        if(job.stop || result.failure==='canceled'){
+          markAll('canceled','canceled')
           job.stop=true
           break
         }
-        if(!applicable(plan,item,value)) {
-          update(setAttempt(value,{...record,state:'stale',reason:'stale'})); stale++
-        } else if(blocked || result.failure || !result.ja || (item.partnerId && !result.partnerJa) || result.cueId!==item.cueId || result.number!==item.number) {
-          const reason=blocked || result.failure || 'format'
-          firstFailure ||= reason
-          update(setAttempt(value,{...record,state:'failed',reason}))
-          failed++
-          if(['invalid','limit','auth','network','browser','balance','model'].includes(reason))blocked=reason
-        } else if(mode!=='fill') {
-          const chosen:Attempt={...record,state:'candidate'}
-          update(setAttempt(value,chosen))
-          setChoice({plan,item,text:result.ja,partnerJa:result.partnerJa,attempt:chosen})
-          success++
-        } else {
-          update(writeTranslation(value,item,{...record,state:'filled'},result.ja,false))
-          success++
+        const texts=item.members?batchResult(result.content,item.members):[result.ja]
+        const failure=blocked || result.failure || (result.cueId!==item.cueId || result.number!==item.number?'mismatch':
+          typeof texts==='string'?texts:(!texts[0]||item.partnerId&&!result.partnerJa)?'format':'')
+        for(const [i,target] of targets.entries()){
+          // Attribute usage once per provider request, while tracking every cue separately.
+          const record={...attempts[i],ms,...(i===0?{inputTokens,outputTokens,estimatedCny}:{})}
+          if(!applicable(plan,target,value)){
+            value=setAttempt(value,{...record,state:'stale',reason:'stale'})
+            stale++
+          }else if(failure){
+            firstFailure ||= failure
+            value=setAttempt(value,{...record,state:'failed',reason:failure})
+            failed++
+            if(['invalid','limit','auth','network','browser','balance','model'].includes(failure))blocked=failure
+          }else if(mode!=='fill'){
+            const chosen:Attempt={...record,state:'candidate'}
+            value=setAttempt(value,chosen)
+            setChoice({plan,item,text:texts[i]!,partnerJa:result.partnerJa,attempt:chosen})
+            success++
+          }else{
+            value=writeTranslation(value,target,{...record,state:'filled'},texts[i]!,false)
+            success++
+          }
+          complete++
         }
-        complete++
+        update(value)
+        if(item.members&&!await save())blocked='save'
       }
     } finally {
       discard(key)
