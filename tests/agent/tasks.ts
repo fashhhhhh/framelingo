@@ -21,6 +21,7 @@ async function open(p:Page){
 }
 async function storage(p:Page,next?:Project):Promise<Project>{
   await saved(p)
+  await expect(p).toHaveURL(/#edit\/[\da-f-]+$/i)
   const id=p.url().split('#edit/')[1]
   if(!p.url().includes('/framelingo/')){
     if(next)expect((await p.request.put('/api/projects/'+id,{data:next})).ok()).toBeTruthy()
@@ -43,8 +44,11 @@ const propose=(...items:[string,string][])=>reply({tool:'propose',items:items.ma
 const secret='synthetic-agent-token'
 async function connection(p:Page,model='fixture-model'){
   await button(p,'助手模型设置').click()
-  if(await button(p,'清除密钥').isVisible())await button(p,'清除密钥').click()
-  await p.getByLabel('模型 ID').fill(model)
+  // Opening the dialog and resolving the current service are separate renders.
+  const clear=button(p,'清除密钥'),modelId=p.getByLabel('模型 ID')
+  await expect(clear.or(modelId)).toBeVisible()
+  if(await clear.isVisible())await clear.click()
+  await modelId.fill(model)
   await p.getByLabel(/API Key$/).fill(secret)
   await button(p,'本次启用').click()
   await expect(p.locator('.current-service')).toContainText(model)
