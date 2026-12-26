@@ -579,3 +579,26 @@ test('UX06 · the launcher reuses the selected project and opens a form before a
   expect(await calls()).toHaveLength(0)
   expect((await storage(p)).cues).toEqual(original.cues)
 })
+
+test('UX07 · replay waits for video metadata and keeps the last uncanceled target',async({page:p})=>{
+  let ready!:()=>void
+  const hold=new Promise<void>(r=>{ready=r})
+  await p.route('**/demo.mp4',async route=>{await hold;await route.continue()})
+  try{
+    await setup(p,undefined,false)
+    await button(p,'检查数字差异').click()
+    const results=answer(p).locator('.agent-result button')
+    await results.first().click()
+    await button(p,'取消等待回放').click()
+    await expect(button(p,'播放')).toBeVisible()
+    await results.first().click()
+    await results.last().click()
+    await expect(button(p,'取消等待回放')).toBeVisible()
+    ready()
+    const video=p.locator('video')
+    await expect(video).toHaveJSProperty('paused',false)
+    await expect.poll(()=>video.evaluate((e:HTMLVideoElement)=>e.currentTime)).toBeGreaterThanOrEqual(46)
+    await button(p,'暂停').click()
+    await expect(edit(p)).toHaveValue(/250g/)
+  }finally{ready()}
+})

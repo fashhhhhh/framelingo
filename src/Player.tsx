@@ -36,6 +36,8 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
   const media = useRef<HTMLVideoElement>(null)
   const shell = useRef<HTMLElement>(null)
   const stopAt = useRef<number|null>(null)
+  const pendingReplay=useRef<Cue|null>(null)
+  const [waiting,setWaiting]=useState(false)
   const [playing, setPlaying] = useState(false)
   const [position, setPosition] = useState(0)
   const [aspect,setAspect]=useState(16/9)
@@ -78,10 +80,15 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
     document.addEventListener('fullscreenchange',update)
     return ()=>document.removeEventListener('fullscreenchange',update)
   },[])
+  function pause(){
+    pendingReplay.current=null
+    setWaiting(false)
+    media.current?.pause()
+  }
   function seek(ms:number){
     stopAt.current = null
+    pause()
     if(!media.current || !media.current.readyState) return
-    media.current.pause()
     media.current.currentTime = Math.min(ms,duration||Infinity)/1000
     tick()
   }
@@ -94,16 +101,25 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
   function toggle() {
     if(!media.current) return
     stopAt.current=null
+    if(pendingReplay.current){pause();return}
     if(media.current.paused) play()
     else media.current.pause()
   }
   function replay(target=cue) {
-    if(!media.current || target.start >= duration) return
+    const video=media.current
+    if(!video)return
+    // A search may finish before the network video has metadata.
+    if(!video.readyState){
+      pendingReplay.current=target
+      setWaiting(true)
+      return
+    }
+    if(target.start >= video.duration*1000)return
     seek(target.start)
     stopAt.current=target.end
     play()
   }
-  useImperativeHandle(ref,()=>({seek,toggle,replay,position:()=>position,pause:()=>media.current?.pause()}))
+  useImperativeHandle(ref,()=>({seek,toggle,replay,position:()=>position,pause}))
   function choose(e: ChangeEvent<HTMLInputElement>) {
     const f=e.target.files?.[0]
     if(f) link(f)
@@ -138,6 +154,10 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
           const d=Math.round(v.duration*1000)
           setAspect(v.videoWidth/v.videoHeight)
           setDuration(d); metadata(d)
+          const request=pendingReplay.current
+          pendingReplay.current=null
+          setWaiting(false)
+          if(request?.id===cue.id && cue.start<d){replay(cue);return}
           v.currentTime = Math.min(cue.start,d)/1000
           tick()
         }} onError={onFailure} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)}
@@ -158,9 +178,9 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
     </div>
     <div className="controls">
       <button className="icon" title="上一句" aria-label="上一句" disabled={!n} onClick={()=>move(n-1)}><SkipBack/></button>
-      <button className="icon play" title="空格 播放或暂停" aria-label={playing?'暂停':'播放'} onClick={toggle}>{playing?<Pause/>:<Play/>}</button>
+      <button className="icon play" title={waiting?'取消等待回放':'空格 播放或暂停'} aria-label={waiting?'取消等待回放':playing?'暂停':'播放'} onClick={toggle}>{playing||waiting?<Pause/>:<Play/>}</button>
       <button className="icon" title="下一句" aria-label="下一句" disabled={n===p.cues.length-1} onClick={()=>move(n+1)}><SkipForward/></button>
-      <div className="clock"><b>{clock(position)}</b> / {clock(duration)}</div>
+      <div className="clock">{waiting?<span role="status">等待回放…</span>:<><b>{clock(position)}</b> / {clock(duration)}</>}</div>
       {!p.sample && <button className="icon sound" aria-label={muted?'取消静音':'静音'} onClick={()=>{media.current!.muted=!muted;setMuted(!muted)}}>{muted?<VolumeX/>:<Volume2/>}</button>}
       <button className="replay" title={'回放第 '+pad(n+1)+' 句'} disabled={!duration||cue.start>=duration} onClick={()=>replay()}>
         {p.sample?<Repeat2/>:<AudioLines/>}<span>{p.sample?'重播本句':'回听本句'}</span></button>
