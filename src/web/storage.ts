@@ -60,7 +60,7 @@ export async function projects(path:string,method:string,data:any){
           if(op==='copy'||op==='rename'){
             p.name=data.name.trim()
             if(!p.name||p.name.length>160)throw new Error('请输入项目名称。')
-            if(op==='copy'){p.id=id();p.revision=0;p.attempts=[]}
+            if(op==='copy'){p.id=id();p.revision=0;p.attempts=[];delete p.agentTasks}
           }
           p.revision++
           store.put({project:p,updated,trash:op==='trash'},p.id)

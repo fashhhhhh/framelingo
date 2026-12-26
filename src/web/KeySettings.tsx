@@ -53,13 +53,13 @@ export function KeySettings({service,refresh}:{service:Service;refresh?:()=>void
       <input aria-label="接口地址" placeholder="https://api.example.com/v1" spellCheck={false} value={base}
         onChange={e=>{reset();setBase(e.target.value)}}/>
       <small>仅使用可信的 HTTPS 地址，需兼容 Chat Completions 且允许浏览器跨域访问。变更地址会清空密钥。</small>
-    </label>:<small className="provider-address">{preset.base} · <a href={preset.help} target="_blank" rel="noreferrer">服务商官网</a></small>}
+    </label>:<small className="provider-address">{preset.base} · <a href={preset.help} target="_blank" rel="noreferrer">获取 API Key</a></small>}
     <div className="session-key">
-      <input type="password" aria-label={preset.name+' API Key'} placeholder="输入该服务的 API Key" autoComplete="off"
+      <input type="password" aria-label={preset.name+' API Key'} placeholder="输入个人 API Key" autoComplete="off"
         spellCheck={false} value={key} onChange={e=>{setKey(e.target.value);warn('')}}/>
       <button className={key.trim()?'primary':'outline'} disabled={!key.trim()||!model.trim()||(!preset.base&&!base.trim())} type="submit">本次启用</button>
     </div>
     {error&&<p role="alert">{error}</p>}
-    <small>刷新后密钥会清除。确认发送才会调用所选服务，费用由你的账户承担。</small>
+    <small>密钥仅在当前页面生效，刷新后清除。确认发送后，浏览器直连所选服务，费用由你的账户承担。</small>
   </form>
 }

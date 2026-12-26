@@ -57,7 +57,9 @@ export function useProject(initial: Project) {
     if (!copy && !await save()) return false
     if (copy) {
       if (inflight.current) await inflight.current
-      next = { ...current.current, id: id(), name: (current.current.name.slice(0,150) + ' 副本'), revision: 0 }
+      const key=id()
+      next = { ...current.current, id:key, name: (current.current.name.slice(0,150) + ' 副本'), revision: 0,
+        agentTasks:current.current.agentTasks?.map(t=>({...t,projectId:key})) }
     }
     version.current = next.revision
     current.current = next

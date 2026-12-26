@@ -11,7 +11,7 @@ const setTime = (p:Page, seconds:number) => p.locator('video').evaluate((v:HTMLV
 
 test.beforeEach(async({page})=>{
   await page.goto('/')
-  await page.getByRole('button',{name:'体验示例',exact:true}).click()
+  await page.getByRole('button',{name:'打开内置项目',exact:true}).click()
   await saved(page)
   await expect(page.locator('.sub-overlay')).toContainText('20秒')
 })
@@ -83,7 +83,7 @@ test('SRT-only workflow, bad input, multiline, time editing, library and actual 
       (bilingual?'\n先等 3 秒。':'')+'\n\n')
   }
   await button(page,'本机项目').click()
-  await button(page,'新建示例副本').click()
+  await button(page,'新建内置项目副本').click()
   await saved(page)
   await button(page,'本机项目').click()
   await page.locator('.library-row').filter({hasText:'中文练习'}).first().click()

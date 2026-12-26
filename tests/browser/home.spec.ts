@@ -11,7 +11,7 @@ test('home keeps all four stages inside the guide', async({page})=>{
   })
   await page.route('**/api/projects',route=>route.fulfill({json:[]}))
   await page.goto('/')
-  await expect(button(page,'体验示例')).toBeEnabled()
+  await expect(button(page,'打开内置项目')).toBeEnabled()
   await expect(page.getByText('开始练习')).toHaveCount(0)
   await expect(page.locator('.scenery img')).toHaveJSProperty('complete',true)
   await expect(page.locator('.hero-captions')).toContainText('下一站')
@@ -83,7 +83,7 @@ test('drop a video and subtitles, skip speech, resume linked video, then refresh
 test('narrow review starts on selected cue, next issue seeks and practice resumes without duplicate',async({page})=>{
   await page.setViewportSize({width:390,height:844})
   await page.goto('/')
-  await button(page,'体验示例').click()
+  await button(page,'打开内置项目').click()
   await saved(page)
   const url=page.url()
   await expect(page.locator('.track i')).toHaveCount(18)
@@ -100,7 +100,7 @@ test('narrow review starts on selected cue, next issue seeks and practice resume
 
 test('resizing reflows long translations and keeps the active cue visible',async({page})=>{
   await page.goto('/')
-  await button(page,'体验示例').click()
+  await button(page,'打开内置项目').click()
   const editor=page.locator('.translation textarea')
   const line='海の見える電車に乗って、鎌倉へ向かいます。'.repeat(3)
   await editor.fill(line)
@@ -116,7 +116,7 @@ test('resizing reflows long translations and keeps the active cue visible',async
 test('failed project load falls back to home and failed save keeps editor open',async({page})=>{
   await page.goto('/#edit/00000000-0000-0000-0000-000000000000')
   await expect(page.getByRole('alert')).toContainText('未找到')
-  await button(page,'体验示例').click()
+  await button(page,'打开内置项目').click()
   await saved(page)
   await page.route('**/api/projects/*',route=>route.fulfill({status:507,json:{detail:'写入失败'}}))
   await page.locator('.translation textarea').fill('変更内容')

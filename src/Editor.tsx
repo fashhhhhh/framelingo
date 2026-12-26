@@ -18,7 +18,7 @@ export function Inspection({p, issues, edit, accept, children}: {
       <div className="notice ok"><CircleCheck/><div><b>{c.exception?'已接受本句例外':c.confirmed?'已人工确认':'未发现规则疑点'}</b>
         <div>{c.exception || '请结合原片核对语义、称谓和日语表达。'}</div></div></div>}
     <div className="inspect-foot">
-      <span title={c.ai?.model}>{c.source==='sample'?'自编译文':c.source==='manual'?'人工编辑':c.source==='ai'?'AI · '+(c.ai?.strategy==='B'?'参考上下文':'独立翻译'):'待翻译'}</span>
+      <span title={c.ai?.model}>{c.source==='rule'?'助手 · 本地纠正':c.ai?.strategy==='agent'?'助手 · 模型改写':c.source==='sample'?'原始译文':c.source==='manual'?'人工编辑':c.source==='ai'?'AI · '+(c.ai?.strategy==='B'?'参考上下文':'独立翻译'):'待翻译'}</span>
       <button onClick={edit}><Pencil/>修改原文</button>
       {!!issues.length && !missing(c) && <button onClick={accept}>{c.exception?'撤销例外':'接受例外'}</button>}
     </div>
@@ -107,8 +107,13 @@ export function Row({c,i,active,playing,flagged,focus,choose,time,patch,confirm,
       el.style.height=el.scrollHeight+2+'px'
     }
     fit()
+    let width=el.clientWidth
+    const observer=new ResizeObserver(()=>{
+      if(width!==el.clientWidth){width=el.clientWidth;fit()}
+    })
+    observer.observe(el)
     window.addEventListener('resize',fit)
-    return ()=>window.removeEventListener('resize',fit)
+    return ()=>{observer.disconnect();window.removeEventListener('resize',fit)}
   },[c.ja,active,focus,editing])
   return <article className={'cue '+(active?'selected ':'')+(playing?'playing':'')} data-index={i}
     onClick={e=>{if(!(e.target as HTMLElement).closest('button,textarea'))choose(false)}}>

@@ -14,12 +14,15 @@ async function load(p:Page,...texts:string[]){
 }
 async function authorize(p:Page,n:number){
   await btn(p,'预览发送内容').click()
-  await btn(p,'确认发送 '+n+' 句').click()
+  for(let i=0;i<n;i++){
+    if(i)await expect(p.getByText('确认下一次请求')).toBeVisible()
+    await btn(p,'确认发送 1 句').click()
+  }
 }
 
 test.beforeEach(async({page})=>{
   await page.goto('/')
-  await page.getByRole('button',{name:'体验示例',exact:true}).click()
+  await page.getByRole('button',{name:'打开内置项目',exact:true}).click()
   await saved(page)
 })
 
@@ -100,7 +103,7 @@ test('cancel stops the queue and never resumes on reopen',async({page})=>{
   page.on('request',r=>{if(r.url().endsWith('/run'))calls++})
   await load(page,'慢点','下一行')
   await btn(page,'AI 翻译').click()
-  await authorize(page,2)
+  await authorize(page,1)
   await expect.poll(()=>calls).toBe(1)
   await btn(page,'取消翻译').click()
   await expect(page.locator('.job-bar')).toContainText('已取消')
@@ -154,7 +157,7 @@ test('reload during an approved request never resubmits any part of the job',asy
   await load(page,'慢响应刷新','下一句')
   await btn(page,'AI 翻译').click()
   const sent=page.waitForRequest(r=>r.url().endsWith('/run'))
-  await authorize(page,2)
+  await authorize(page,1)
   await sent
   await page.reload()
   await btn(page,'调用记录 1').click()

@@ -16,11 +16,14 @@ export function useTranslation({current,update,save}:Bus, toast:(msg:string)=>vo
   const active = useRef<Job|null>(null)
   const [progress,setProgress]=useState<Progress|null>(null)
   const [choice,setChoice]=useState<Choice|null>(null)
+  const [approval,setApproval]=useState<{plan:Plan;allow:()=>void}|null>(null)
+  const pending=useRef<((ok:boolean)=>void)|null>(null)
   const [summary,setSummary]=useState<{project:string; label:string; failed:boolean}|null>(null)
   function stop(){
     const job=active.current
     if(!job) return
     job.stop=true
+    pending.current?.(false)
     discard(job.key)
     job.abort.abort()
   }
@@ -75,7 +78,7 @@ export function useTranslation({current,update,save}:Bus, toast:(msg:string)=>vo
     let complete=0, success=0, failed=0, stale=0
     let blocked='',firstFailure=''
     try {
-      for(const item of preview.items) {
+      for(const [index,item] of preview.items.entries()) {
         if(job.stop || current.current.id!==plan.snapshot.id)break
         setProgress({number:item.number,complete,total,failed})
         const attempt:Attempt={runId:id(),cueId:item.cueId,partnerId:item.partnerId,at:new Date().toISOString(),model:preview.model,
@@ -87,6 +90,15 @@ export function useTranslation({current,update,save}:Bus, toast:(msg:string)=>vo
         if(blocked) {
           update(setAttempt(current.current,{...attempt,state:'failed',reason:'skipped'}))
           failed++; complete++; continue
+        }
+        if(index>0){
+          const accepted=await new Promise<boolean>(resolve=>{
+            pending.current=resolve
+            setApproval({plan:{...plan,preview:{...preview,items:[item]}},allow:()=>resolve(true)})
+          })
+          pending.current=null
+          setApproval(null)
+          if(!accepted || job.stop)break
         }
         update(setAttempt(current.current,attempt))
         const saved=await save()
@@ -141,6 +153,6 @@ export function useTranslation({current,update,save}:Bus, toast:(msg:string)=>vo
       }
     }
   }
-  return {progress,choice,start,stop,decide,summary:summary?.project===current.current.id ? summary : null,
+  return {progress,choice,approval,start,stop,decide,summary:summary?.project===current.current.id ? summary : null,
     hide:()=>setSummary(null)}
 }

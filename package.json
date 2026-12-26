@@ -1,9 +1,10 @@
 {
   "name": "framelingo",
   "private": true,
-  "version": "0.4.2",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
+    "test:agent": "node --test tests/agent/engine.test.mjs",
     "dev": "vite --host 127.0.0.1",
     "build:pages": "tsc --noEmit && vite build --mode pages && node tools/web-assets.mjs",
     "preview:pages": "vite preview --mode pages --host 127.0.0.1 --port 18767 --strictPort",

@@ -54,7 +54,7 @@ async def local_only(request: Request, call_next):
 
 @app.get("/api/health")
 def health():
-    return {"app": "FrameLingo", "schema": 1, "version": "0.4.2"}
+    return {"app": "FrameLingo", "schema": 1, "version": "0.5.0"}
 
 
 @app.post("/api/import")
@@ -182,6 +182,7 @@ def manage(id: UUID, change: ProjectAction):
                 p.id = uuid4()
                 p.revision = 0
                 p.attempts = []
+                p.agentTasks = None
             p.revision += 1
             write_project(p, project_file(p.id))
         else:

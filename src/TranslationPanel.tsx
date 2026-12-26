@@ -77,7 +77,7 @@ function History({p,jump,retry}:{p:Project;jump:Props['jump'];retry:()=>void}) {
   </>
 }
 
-function Status({service,refresh}:{service:Service;refresh?:()=>void}){
+export function Status({service,refresh}:{service:Service;refresh?:()=>void}){
   const [open,setOpen]=useState(false)
   if(pages)return <KeySettings service={service} refresh={refresh}/>
   return <div className="provider">
@@ -95,13 +95,13 @@ function Status({service,refresh}:{service:Service;refresh?:()=>void}){
   </div>
 }
 
-function Review({plan,back,send}:{plan:Plan;back:()=>void;send:()=>void}){
+export function ReviewRequest({plan,back,send,queued=false}:{plan:Plan;back:()=>void;send:()=>void;queued?:boolean}){
   const {preview:v,mode,snapshot}=plan
   const [idx,setIdx]=useState(0)
   const item=v.items[idx], count=v.items.length
   const data=JSON.parse(item.body.messages[1].content) as {zh:string;items?:{id:number;zh:string}[];before?:string;after?:string;tone?:string;terms?:Term[]}
   return <>
-    <button className="back" onClick={back}><ChevronLeft/>返回设置</button>
+    {!queued && <button className="back" onClick={back}><ChevronLeft/>返回设置</button>}
     <Status service={v}/>
     <div className="review-title"><b>第 {pad(item.number)} 句 · {mode==='pair'?'与下一句联合重译':plan.strategy==='B'?'参考上下文':'逐句独立翻译'}</b>
       {count>1 && <div><button className="icon" aria-label="上个请求" disabled={!idx} onClick={()=>setIdx(idx-1)}><ChevronLeft/></button>
@@ -119,12 +119,13 @@ function Review({plan,back,send}:{plan:Plan;back:()=>void;send:()=>void}){
     </div>
     <details><summary>{pages&&!v.configured?'查看预览正文':'查看实际请求正文'}</summary><pre>{JSON.stringify(item.body,null,2)}</pre></details>
     {v.configured && <div className="notice"><AlertCircle/><div>
-      {snapshot.sample?'当前使用自编示例。':''}将向上述服务发送 {count} 次请求，可能产生费用。不会发送视频、音频、文件名或现有日译。
+      {snapshot.sample?'当前为内置项目。':''}{count>1?'队列共 '+count+' 句，按顺序逐次确认。':''}本次仅发送 1 个请求，可能产生费用。不会发送视频、音频、文件名或现有日译。
       {mode!=='fill'?'结果仅供比较，由你决定是否采用。':'只填入空译，保留已锁定的句子。'}
       {v.inputRate!=null && v.outputRate!=null && <div>每百万 tokens 输入 ¥{v.inputRate}，输出 ¥{v.outputRate}。</div>}
     </div></div>}
-    <div className="actions end"><button onClick={back}>返回</button>
-      <button disabled={!v.configured} className="primary" onClick={send}><Sparkles/>确认发送 {mode==='pair'?2:count} 句</button></div>
+    <div className="actions end"><button onClick={back}>{queued?'取消后续翻译':'返回'}</button>
+      {idx>0?<button className="outline" onClick={()=>setIdx(0)}>回到首句确认</button>:
+        <button disabled={!v.configured} className="primary" onClick={send}><Sparkles/>确认发送 {mode==='pair'?2:1} 句</button>}</div>
   </>
 }
 
@@ -163,7 +164,7 @@ export function TranslationPanel({p,entry,close,save,run,jump}:Props){
     finally{setPending(false)}
   }
   return <Modal title={plan?'确认发送内容':'AI 翻译'} close={close}>
-    {plan?<Review plan={plan} back={()=>{discard(ticket.current);ticket.current=null;setPlan(undefined)}}
+    {plan?<ReviewRequest plan={plan} back={()=>{discard(ticket.current);ticket.current=null;setPlan(undefined)}}
       send={()=>{ticket.current=null;run(plan)}}/>:<>
       <div className="seg ai-tabs">{(['translate','settings','history'] as const).map((k,i)=>
         <button key={k} disabled={pending} aria-pressed={tab===k} onClick={()=>setTab(k)}>{['生成日译','口吻与术语','调用记录'][i]}</button>)}</div>

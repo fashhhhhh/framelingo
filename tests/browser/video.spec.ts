@@ -6,7 +6,7 @@ const videoButton='导出 MP4'
 
 test.beforeEach(async ({page})=>{
   await page.goto('/')
-  await page.getByRole('button',{name:'体验示例',exact:true}).click()
+  await page.getByRole('button',{name:'打开内置项目',exact:true}).click()
   await expect(page.locator('.save.saved')).toBeVisible()
   await expect(page.locator('video')).toHaveJSProperty('readyState',4)
 })

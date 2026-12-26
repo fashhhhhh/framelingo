@@ -23,7 +23,7 @@ export function Projects({close,open,add,current,revision,renamed,leave}:Props) 
   }
   return <Modal title="本机项目" close={close}>
     <div className="actions"><button className="primary" disabled={loading} onClick={add}><Plus/>导入视频 / 字幕</button>
-      <button className="outline" disabled={loading} onClick={()=>open(sample())}><RotateCcw/>新建示例副本</button></div>
+      <button className="outline" disabled={loading} onClick={()=>open(sample())}><RotateCcw/>新建内置项目副本</button></div>
     <ProjectList catalog={catalog} select={select} loading={loading} editor={{id:current,revision,renamed,leave}}/>
   </Modal>
 }

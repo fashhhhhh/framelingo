@@ -97,7 +97,7 @@ function Item({item:p,deleted,editor,disabled,select,choose}:{
       <span className="recent-name">
         <span className={'thumb '+(p.video?'film':'')}>{p.sample?<img alt="" src={asset('demo.png')}/>:p.video?<Clapperboard/>:<FileText/>}</span>
         <span><b title={p.name}>{p.name}</b>
-          {!p.error&&<small>{p.sample?'无声示例':p.video?'MP4':'SRT'}　·　{clock(p.duration)}　·　{p.count} 句</small>}</span>
+          {!p.error&&<small>{p.sample?'无声视频':p.video?'MP4':'SRT'}　·　{clock(p.duration)}　·　{p.count} 句</small>}</span>
         {(last||current)&&!deleted&&<em>{current?'当前':'上次打开'}</em>}
       </span>
       {!p.error&&<>

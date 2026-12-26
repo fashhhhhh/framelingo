@@ -132,7 +132,7 @@ def usage_info(cfg, data):
     return result
 
 
-async def invoke(cfg: Settings, body: dict, number: int | tuple[int, int]):
+async def completion(cfg: Settings, body: dict):
     headers = {"Authorization": "Bearer " + cfg.key} if cfg.key else {}
     try:
         async with httpx.AsyncClient(timeout=cfg.timeout, trust_env=False, follow_redirects=False) as client:
@@ -156,7 +156,27 @@ async def invoke(cfg: Settings, body: dict, number: int | tuple[int, int]):
         content = choices[0]["message"]["content"]
     except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
         raise ModelFailure("format") from None
-    usage = usage_info(cfg, data)
+    return content, usage_info(cfg, data)
+
+
+async def agent_completion(cfg: Settings, body: dict):
+    # The shared executor validates the action schema and cue scope. Never pass
+    # the rest of the provider envelope (including hidden reasoning) to the UI.
+    content, usage = await completion(cfg, body)
+    try:
+        if not isinstance(content, str) or len(content) > 48000:
+            raise ValueError()
+        decoded = json.loads(content, object_pairs_hook=unique_fields)
+        if not isinstance(decoded, dict) or (cfg.key and (cfg.key in content or
+                cfg.key in json.dumps(decoded, ensure_ascii=False))):
+            raise ValueError()
+    except (ValueError, RecursionError):
+        raise ModelFailure("format", usage) from None
+    return {"content": content, **usage}
+
+
+async def invoke(cfg: Settings, body: dict, number: int | tuple[int, int]):
+    content, usage = await completion(cfg, body)
     try:
         ja = validate_content(content, number)
         if cfg.key and any(cfg.key in text for text in (ja if isinstance(ja, list) else [ja])):

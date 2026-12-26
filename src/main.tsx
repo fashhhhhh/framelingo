@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Scissors, Undo2, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, CircleAlert, Download, Focus, FolderOpen, Keyboard, LoaderCircle, Plus, SlidersHorizontal, Sparkles, X } from 'lucide-react'
+import { Scissors, Undo2, ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, CircleAlert, Download, Focus, FolderOpen, Keyboard, LoaderCircle, Plus, SlidersHorizontal, Languages, X } from 'lucide-react'
 import { applyPreferences, failed } from './translation'
 import { useTranslation } from './useTranslation'
-import { Compare, TranslationPanel, type TranslationEntry } from './TranslationPanel'
+import { useAgent } from './agent/useAgent'
+import { digitQuery, type Starter } from './agent/Starters'
+import { AgentPanel, AgentToggle } from './agent/Panel'
+import { Compare, ReviewRequest, TranslationPanel, type TranslationEntry } from './TranslationPanel'
 import { asset, demoVideo, pages } from './runtime'
 import { checks, edit, message, missing, type Cue, type Project } from './model'
 import { fetchProject, useProject } from './useProject'
@@ -21,12 +24,13 @@ import './projects.css'
 import { Segments } from './Segments'
 import { Review, readability } from './Review'
 import './review.css'
+import './agent/agent.css'
 
 const filters = ['全部','有疑点','未翻译','已确认'] as const
 type Panel = 'library'|'import'|'export'|'source'|'time'|'exception'|'rename'|'help'|'translation'|'recognition'|'guide'|'segments'|'review'|null
 
-type Session={initial:Project; file?:File}
-function Workspace({initial,file,home}:Session & {home:(id:string,file?:File)=>void}) {
+type Session={initial:Project; file?:File; starter?:Starter}
+function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:File)=>void}) {
   const {project:p,current,status,error,update,save,open,version,renamed} = useProject(initial)
   const [panel, setPanel] = useState<Panel>(null)
   const [entry,setEntry]=useState<TranslationEntry>({tab:'translate'})
@@ -78,7 +82,21 @@ function Workspace({initial,file,home}:Session & {home:(id:string,file?:File)=>v
   }
   function close(){setPanel(null)}
   const ai=useTranslation({current,update,save},toast)
-  const busy=!!ai.progress || !!ai.choice
+  function replay(i:number){
+    setFilter(0)
+    select(i,false,false)
+    if(media)player.current?.replay(current.current.cues[i])
+    else toast('已定位到字幕，关联视频后可回放。')
+    if(window.innerWidth<=900)document.querySelector(media?'.player':'.editor')?.scrollIntoView({block:'start'})
+  }
+  const agent=useAgent({current,update,save},replay)
+  useEffect(()=>{
+    if(starter)agent.setVisible(true)
+    if(starter==='digits')agent.submit(digitQuery)
+  },[])
+  useEffect(()=>{if(agent.visible)player.current?.pause()},[agent.visible])
+  const translating=!!ai.progress || !!ai.choice
+  const busy=translating || agent.busy
   const failures=failed(p)
   const todo=[...failures.keys()]
   function translate(start:TranslationEntry={tab:'translate'}){
@@ -190,9 +208,9 @@ function Workspace({initial,file,home}:Session & {home:(id:string,file?:File)=>v
   useEffect(()=>{
     function keydown(e:KeyboardEvent){
       const target=e.target as HTMLElement
-      if(panel || ai.choice || e.isComposing) return
+      if(panel || ai.choice || ai.approval || e.isComposing) return
       if(e.ctrlKey && e.key.toLowerCase()==='s'){e.preventDefault();void save().then(ok=>{if(ok)toast((pages?'已保存至浏览器':'已保存至本机'))});return}
-      if(target.closest('textarea,input,select,[contenteditable]'))return
+      if(target.closest('textarea,input,select,[contenteditable],dialog,#agent-panel'))return
       if(e.key===' ' && !target.closest('button')){e.preventDefault();player.current?.toggle()}
       if(e.key==='ArrowUp' || e.key==='ArrowDown'){e.preventDefault();select(n+(e.key==='ArrowUp'?-1:1))}
       if(e.key==='Enter' && e.ctrlKey){e.preventDefault();confirm()}
@@ -216,10 +234,8 @@ function Workspace({initial,file,home}:Session & {home:(id:string,file?:File)=>v
     if(firstBlank!==undefined)
       return {hint:'先核对中文，再翻译剩余 '+groups[2].length+' 句。',action:'设置翻译',click:()=>translate()}
     if(groups[1].length){
-      const c=p.cues[n]
-      const practice=p.sample && c.source==='sample' && !c.changed && flagged[n] && issues[n].some(item=>item.title==='数字不一致')
-      const tip=practice&&n===5?'把日语中的 20 秒改为 30 秒，再确认。':
-        practice&&n===12?'检查总水量，日语中的 250 应为 225。':'还有 '+groups[1].length+' 句需要核对。'
+      const tip=flagged[n]&&issues[n].some(item=>item.title==='数字不一致')
+        ?'请核对数值和单位，可用剪辑助手检查全片。':'还有 '+groups[1].length+' 句需要核对。'
       if(nextIssue!==undefined)return {hint:tip,action:'下一处疑点',click:()=>jump(nextIssue)}
       return {hint:tip,action:filter===1?'返回全部':'单独查看',click:()=>toggleFilter(filter===1?0:1)}
     }
@@ -244,7 +260,8 @@ function Workspace({initial,file,home}:Session & {home:(id:string,file?:File)=>v
       </button>
       <button className="library-btn" disabled={busy} aria-label="本机项目" title="打开本机项目" onClick={showLibrary}><FolderOpen/><span>项目</span></button>
       <button className="outline" disabled={busy} onClick={()=>show('import')}><Plus/>导入视频 / 字幕</button>
-      <button className="outline ai-button" disabled={busy} onClick={()=>translate()}><Sparkles/>AI 翻译</button>
+      <button className="outline ai-button" title="生成日译或批量重译" disabled={busy} onClick={()=>translate()}><Languages/>AI 翻译</button>
+      <AgentToggle agent={agent}/>
       <button className="primary" title="导出 MP4 视频或 SRT 字幕" disabled={busy} onClick={()=>show('export')}><Download/>导出</button>
     </div></header>
     {error && <div className="save-error" role="alert">{error}
@@ -259,7 +276,7 @@ function Workspace({initial,file,home}:Session & {home:(id:string,file?:File)=>v
         {!!todo.length && <button onClick={()=>translate({tab:'translate',retry:true})}>只重试失败的 {todo.length} 句</button>}
         <button onClick={()=>translate({tab:'history'})}>调用记录</button>
         <button className="icon" aria-label="关闭任务提示" onClick={ai.hide}><X/></button></div>}
-    <main>
+    <main className={agent.visible?'with-agent':''}>
       <aside>
         <Player key={p.id+media} p={p} url={media} issues={flagged} ref={player} move={select} onTime={onTime}
           metadata={onDuration} link={attach}
@@ -298,6 +315,7 @@ function Workspace({initial,file,home}:Session & {home:(id:string,file?:File)=>v
             onTyping={state=>{typing.current=state;if(!state)setFocus(false)}}/>)}
         </div>
       </section>
+      <AgentPanel key={p.id} starter={p.id===initial.id?starter:undefined} pause={()=>player.current?.pause()} agent={agent} p={p} replay={replay} disabled={translating} saved={status==='saved'}/>
     </main>
     <footer>
       <button disabled={busy} className="prefs" onClick={()=>translate({tab:'settings'})}><SlidersHorizontal/>口吻与术语<span> · {p.preferences?.tone==='plain'?'常体':'敬体'} · {p.preferences?.terms.length||0} 个术语</span></button>
@@ -312,6 +330,9 @@ function Workspace({initial,file,home}:Session & {home:(id:string,file?:File)=>v
       save={prefs=>{update(applyPreferences(current.current,prefs));toast('翻译设置已更新')}}
       run={plan=>{close();void ai.start(plan)}} jump={i=>{close();setFilter(0);select(i)}}/>}
     {ai.choice && !panel && <Compare p={ai.choice.plan.snapshot} text={ai.choice.text} partnerJa={ai.choice.partnerJa} choose={ai.decide}/>}
+    {ai.approval && <Modal title="确认下一次请求" close={ai.stop}>
+      <ReviewRequest queued plan={ai.approval.plan} back={ai.stop} send={ai.approval.allow}/>
+    </Modal>}
     {panel==='segments' && <Segments p={p} position={player.current?.position()??0} close={close} apply={applySegments}/>}
     {panel==='review' && <Review p={p} close={close} change={change} move={i=>{close();jump(i)}}/>}
     {panel==='library' && <Projects close={close} open={load} current={p.id}
@@ -369,10 +390,10 @@ function App(){
   }
   if(opening)return <div className="loading">正在打开项目…</div>
   if(session)return <Workspace {...session} home={home}/>
-  return <Home warning={error} open={async(p,file)=>{
+  return <Home warning={error} open={async(p,file,starter)=>{
     const attached=linked.current
     const same=attached?.id===p.id && attached.file?.name===p.mediaName
-    setSession({initial:file?{...p,mediaName:file.name}:p,file:file||(same?attached.file:undefined)})
+    setSession({starter,initial:file?{...p,mediaName:file.name}:p,file:file||(same?attached.file:undefined)})
     linked.current=undefined
     setError('')
     window.scrollTo(0,0)

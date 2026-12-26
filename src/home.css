@@ -17,8 +17,8 @@
 .hub-main{padding:28px 0 24px}
 .hero{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;min-height:clamp(280px,25vw,336px);background:#fff6e3;border-radius:18px}
 @media(min-width:901px){
-  .hub-main:not(:has(.project-manager)){padding-top:clamp(32px,calc(25dvh - 100px),155px)}
-  .hub-main:not(:has(.project-manager)) .hero{min-height:clamp(345px,48vh,460px)}
+  .hub-main:not(:has(.project-manager)){padding-top:clamp(28px,6dvh,82px)}
+  .hub-main:not(:has(.project-manager)) .hero{min-height:clamp(306px,40vh,398px)}
 }
 .hero:after{content:'';position:absolute;inset:0;pointer-events:none;border:1px solid #61573213;border-radius:inherit}
 .scenery{position:absolute;inset:0 0 0 37%;display:flex;justify-content:center}
@@ -111,7 +111,6 @@
   .hub-bar .brand strong{font-size:17px}
   .hub-bar button,.hub-bar .models{font-size:13px;gap:5px;padding:7px}
   .hub-main{padding-top:16px}
-  .hub-main:not(:has(.project-manager)){padding-top:clamp(18px,calc(18dvh - 88px),90px)}
   .hero{flex-direction:column-reverse;border-radius:16px}
   .hero-copy{text-align:center;margin:25px 0 0;width:100%;padding:0 8px}
   .hero-copy h1{font-size:clamp(21px,6.65vw,31px)}
@@ -147,4 +146,10 @@
   .hero-copy p{font-size:12px}
   .start-actions button{padding-inline:9px}
   .thumb{display:none}
+}
+
+@media(max-width:365px){
+  .start-actions{gap:6px}
+  .start-actions button{gap:4px;font-size:13px;padding-inline:8px}
+  .start-actions .outline svg{display:none}
 }

@@ -141,7 +141,7 @@ export function ExportDialog({close,project:p,media,file,attach,warnings,jump,do
           <button className="icon" aria-label="预览下一句" disabled={busy||index===p.cues.length-1} onClick={()=>{setReady(false);setIndex(index+1)}}><ChevronRight/></button>
         </div>
         {video && media && <small className="export-source" title={p.mediaName}>
-          {media===demoVideo?'无声示例':'保留原声'} · 字幕样式随项目保存</small>}
+          {media===demoVideo?'无声视频':'保留原声'} · 字幕样式随项目保存</small>}
       </div>
       <div className="export-settings">
         <b>导出格式</b>

@@ -10,7 +10,7 @@ export const providers={
 export type Provider=keyof typeof providers
 type Connection={provider:Provider;endpoint:string;model:string;key:string}
 let current:Connection|undefined
-const tickets=new Map<string,{items:Map<string,Item>;expires:number}>()
+const tickets=new Map<string,{items:Map<string,Item>;expires:number;agent?:boolean}>()
 
 function endpointFor(base:string){
   const invalid=new Error('请输入可信的 HTTPS 接口地址，不含账号、查询参数或片段。')
@@ -96,7 +96,7 @@ function answer(raw:unknown,item:Item,key:string){
   }
   return {ja:rows[0].ja,partnerJa:rows[1]?.ja}
 }
-async function invoke(item:Item,{endpoint,key}:Connection,signal?:AbortSignal|null){
+async function invoke(item:Item,{endpoint,key}:Connection,signal?:AbortSignal|null,agent=false){
   const controller=new AbortController()
   const stop=()=>controller.abort()
   signal?.throwIfAborted()
@@ -110,7 +110,16 @@ async function invoke(item:Item,{endpoint,key}:Connection,signal?:AbortSignal|nu
     if(value?.choices?.length!==1||value.choices[0].finish_reason!=='stop')return {failure:'format'}
     const usage=value.usage
     const tokens=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0?n:undefined
-    return {...answer(value.choices[0].message?.content,item,key),inputTokens:tokens(usage?.prompt_tokens),outputTokens:tokens(usage?.completion_tokens)}
+    const cost={inputTokens:tokens(usage?.prompt_tokens),outputTokens:tokens(usage?.completion_tokens)}
+    const content=value.choices[0].message?.content
+    if(agent){
+      if(typeof content!=='string'||content.length>48000||content.includes(key))return {failure:'format',...cost}
+      try{
+        if(JSON.stringify(JSON.parse(content)).includes(key))throw Error()
+      }catch{return {failure:'format',...cost}}
+      return {content,...cost}
+    }
+    return {...answer(content,item,key),...cost}
   }catch(e){
     return {failure:signal?.aborted?'canceled':controller.signal.aborted?'timeout':e instanceof TypeError?'browser':'format'}
   }finally{clearTimeout(timer);signal?.removeEventListener('abort',stop)}
@@ -121,6 +130,18 @@ export async function translate(path:string,data:any,signal?:AbortSignal|null){
   const status={model:connection?.model??'',endpoint:connection?.endpoint??'',local:false,
     providerName:connection?providers[connection.provider].name:'',configured:!!connection,prompt:'zh-ja.web.1'}
   if(route==='status')return status
+  if(route==='agent' && action==='preview'){
+    const {instruction,content,cueId}=data
+    if(connection && (instruction.includes(connection.key)||content.includes(connection.key)))
+      throw new Error('请勿在请求正文中填写密钥。')
+    const options=connection?.provider==='deepseek' && status.model===providers.deepseek.model
+      ?{thinking:{type:'disabled'},temperature:0,response_format:{type:'json_object'}}:{}
+    const body={model:status.model,...options,messages:[{role:'system',content:instruction},{role:'user',content}]}
+    const item={cueId,number:0,body}
+    const batch=connection?id():null
+    if(batch)tickets.set(batch,{items:new Map([[cueId,item]]),expires:Date.now()+600000,agent:true})
+    return {...status,batch,items:[item],prompt:'fl.agent.2'}
+  }
   if(route==='preview'){
     const items=prepare(data,connection)
     const batch=connection?id():null
@@ -133,7 +154,7 @@ export async function translate(path:string,data:any,signal?:AbortSignal|null){
   if(!connection||!ticket||!item||action!=='run'||data.approved!==true||Date.now()>=ticket.expires)throw new Error('请重新预览。')
   ticket.items.delete(item.cueId)
   const start=performance.now()
-  const result=await invoke(item,connection,signal)
+  const result=await invoke(item,connection,signal,ticket.agent)
   if(current!==connection)throw new Error('模型配置已更改，请重新预览。')
   return {...result,number:item.number,cueId:item.cueId,ms:Math.round(performance.now()-start)}
 }

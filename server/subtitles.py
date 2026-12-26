@@ -39,7 +39,8 @@ class Preferences(Record):
 class Attribution(Record):
     runId: UUID
     model: str
-    strategy: Literal["A", "B"]
+    strategy: Literal["A", "B", "agent"]
+    contextIds: list[UUID] | None = None
     prompt: str
     stale: list[Literal["context", "terms", "tone"]] = Field(default_factory=list)
 
@@ -113,7 +114,7 @@ class Cue(Record):
     changed: bool = False
     exception: str = ""
     version: int = Field(default=1, ge=1)
-    source: Literal["manual", "sample", "empty", "ai"] = "empty"
+    source: Literal["manual", "sample", "empty", "ai", "rule"] = "empty"
     ai: Attribution | None = None
     original: Transcript | None = None
     draft: Draft | None = None
@@ -128,6 +129,53 @@ class Cue(Record):
         return self
 
 
+class AgentResult(Record):
+    cueId: UUID
+    number: int = Field(ge=1)
+    version: int = Field(ge=1)
+    start: int
+    state: Literal["found", "pending", "skipped", "kept", "advice", "applied", "restored", "conflict"]
+    reason: str
+    check: str | None = None
+    before: Cue | None = None
+    after: Cue | None = None
+    undone: bool | None = None
+
+    @model_validator(mode="after")
+    def paired(self):
+        if self.state in ("applied", "restored"):
+            if not self.before or not self.after or not self.before.id == self.after.id == self.cueId:
+                raise ValueError("缺少匹配的改写快照")
+            if self.after.version != self.before.version + 1:
+                raise ValueError("写后版本不匹配")
+        return self
+
+
+class AgentCall(Record):
+    model: str
+    provider: str
+    ms: int = Field(ge=0)
+    outcome: str
+    inputTokens: int | None = Field(default=None, ge=0)
+    outputTokens: int | None = Field(default=None, ge=0)
+    estimatedCny: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
+class AgentTask(Record):
+    id: UUID
+    projectId: UUID
+    at: str
+    kind: Literal["search", "play", "rewrite", "review", "undo", "clarify"]
+    status: Literal["running", "done", "stopped", "question"]
+    summary: str
+    prompt: str
+    steps: list[str]
+    rows: list[AgentResult]
+    calls: list[AgentCall]
+    undoOf: UUID | None = None
+    ms: int = Field(ge=0)
+
+
 class Project(Record):
     schemaVersion: Literal[1]
     id: UUID
@@ -140,6 +188,7 @@ class Project(Record):
     cues: list[Cue] = Field(min_length=1)
     preferences: Preferences | None = None
     attempts: list[Attempt] | None = None
+    agentTasks: list[AgentTask] | None = None
     asr: Recognition | None = None
     initialSegments: list[Segment] | None = None
     captionStyle: CaptionStyle | None = None

@@ -6,7 +6,7 @@ for (const [width,height,scale] of [[1440,900,1],[1280,720,1],[1024,576,1.25],[3
     const errors:string[]=[]
     page.on('pageerror',e=>errors.push(e.message))
     await page.goto('/')
-    await page.getByRole('button',{name:'体验示例',exact:true}).click()
+    await page.getByRole('button',{name:'打开内置项目',exact:true}).click()
     await expect(page.locator('.save.saved')).toBeVisible()
     await expect(page.locator('video')).toHaveJSProperty('readyState',4)
     await expect(page.locator('.sub-overlay')).toContainText('20秒')

@@ -19,7 +19,7 @@ test.beforeEach(async({page})=>{
 })
 
 test('example, split, merge, undo, lock protection, history and SRT round trip',async({page})=>{
-  await btn(page,'体验示例').click()
+  await btn(page,'打开内置项目').click()
   await saved(page)
   await expect(page.locator('video')).toHaveJSProperty('readyState',4)
   await btn(page,'锁定').click()
@@ -154,7 +154,7 @@ test('browser inference and MP4 export with a real audio track',async({page},tes
 })
 
 test('caption style changes the actual overlay, survives reopening and resets without styling SRT',async({page})=>{
-  await btn(page,'体验示例').click()
+  await btn(page,'打开内置项目').click()
   await saved(page)
   await btn(page,'导出').click()
   const ready=()=>expect(btn(page,'导出 MP4')).toBeEnabled()
@@ -203,5 +203,5 @@ test('caption style changes the actual overlay, survives reopening and resets wi
   await btn(page,'返回校对').click()
   await btn(page,'返回项目首页').click()
   await expect(page.locator('.recent-row')).toHaveCount(1)
-  await expect(btn(page,'体验示例')).toHaveCount(0)
+  await expect(btn(page,'打开内置项目')).toHaveCount(0)
 })

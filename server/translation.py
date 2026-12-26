@@ -163,6 +163,34 @@ async def cancel(key: UUID):
     return {"ok": True}
 
 
+class AgentPreview(Record):
+    cueId: UUID
+    instruction: str = Field(min_length=1, max_length=5000)
+    content: str = Field(min_length=1, max_length=100000)
+
+
+@router.post("/agent/preview")
+async def preview_agent(data: AgentPreview):
+    cfg = config()
+    if cfg.key and (cfg.key in data.instruction or cfg.key in data.content):
+        raise HTTPException(422, "请勿在请求正文中填写密钥。")
+    body = {"model": cfg.model, "messages": [
+        {"role": "system", "content": data.instruction}, {"role": "user", "content": data.content}]}
+    if not cfg.minimal:
+        body.update(temperature=0, response_format={"type": "json_object"})
+        if urlsplit(cfg.base).hostname == "api.deepseek.com":
+            body["thinking"] = {"type": "disabled"}
+    item = {"cueId": data.cueId, "number": 0, "agent": True, "body": body}
+    key = None
+    if cfg.available:
+        if len(batches) >= 32:
+            raise HTTPException(429, "请先关闭其他预览。")
+        key = uuid4()
+        batches[key] = Batch(cfg, {data.cueId: item},
+                             timer=asyncio.get_running_loop().call_later(600, discard, key))
+    return {**cfg.public(), "prompt": "fl.agent.2", "batch": key, "items": [item]}
+
+
 @router.post("/{key}/run")
 async def run(key: UUID, data: Run):
     if not data.approved:
@@ -177,7 +205,9 @@ async def run(key: UUID, data: Run):
     started = monotonic()
     number = item["number"]
     expected = (number, number + 1) if "partnerId" in item else number
-    task = asyncio.create_task(provider.invoke(batch.settings, item["body"], expected))
+    call = (provider.agent_completion(batch.settings, item["body"]) if item.get("agent") else
+            provider.invoke(batch.settings, item["body"], expected))
+    task = asyncio.create_task(call)
     batch.active[data.cueId] = task
     try:
         result = await task

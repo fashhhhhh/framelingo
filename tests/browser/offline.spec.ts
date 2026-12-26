@@ -4,7 +4,7 @@ test('offline preview and project glossary work without credentials',async({page
   let runs=0
   page.on('request',r=>{if(r.url().endsWith('/run'))runs++})
   await page.goto('/')
-  await page.getByRole('button',{name:'体验示例',exact:true}).click()
+  await page.getByRole('button',{name:'打开内置项目',exact:true}).click()
   const btn=(name:string)=>page.getByRole('button',{name,exact:true})
   await btn('AI 翻译').click()
   await expect(page.getByText('尚未配置模型')).toBeVisible()

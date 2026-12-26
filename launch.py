@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import socket
 import threading
 import time
 import urllib.request
@@ -11,6 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+PORT_FILE = ROOT / "data" / ".workbench-port"
+DEFAULT_PORTS = (8765, 18768, 18769, 18770)
 
 
 def running(url):
@@ -21,12 +24,35 @@ def running(url):
         return False
 
 
+def local_port():
+    # Hyper-V may reserve an entire range including 8765. Keep the selected
+    # port for the next double-click and for the existing stop script.
+    try:
+        last = int(PORT_FILE.read_text(encoding="ascii"))
+    except (ValueError, OSError):
+        last = 8765
+    if last in DEFAULT_PORTS and running(f"http://127.0.0.1:{last}"):
+        return last
+    for port in DEFAULT_PORTS:
+        try:
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", port))
+            return port
+        except OSError:
+            if running(f"http://127.0.0.1:{port}"):
+                return port
+    raise SystemExit("No available loopback port. Specify --port explicitly.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--stop", action="store_true")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int)
     args = parser.parse_args()
+    automatic = args.port is None
+    if automatic:
+        args.port = local_port()
     url = f"http://127.0.0.1:{args.port}"
     stop = ROOT / "data" / f".stop-{args.port}"
     if args.stop:
@@ -58,6 +84,9 @@ def main():
     def monitor():
         while not server.started:
             time.sleep(0.1)
+        if automatic:
+            PORT_FILE.parent.mkdir(parents=True, exist_ok=True)
+            PORT_FILE.write_text(str(args.port), encoding="ascii")
         if not args.no_browser:
             webbrowser.open(url)
         while not server.should_exit:

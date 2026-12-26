@@ -1,10 +1,13 @@
+import { numbers, numeric } from './agent/quantities'
+export { numbers } from './agent/quantities'
 import { pages } from './runtime'
+import type { AgentTask } from './agent/records'
 import { aiChecks, markContextChanged, type Attribution, type Attempt, type Preferences } from './translation'
 
 export type Cue = {
   id: string; start: number; end: number; zh: string; ja: string
   confirmed: boolean; locked: boolean; changed: boolean; exception: string
-  source: 'manual' | 'sample' | 'empty' | 'ai'; version: number; ai?: Attribution
+  source: 'manual' | 'sample' | 'empty' | 'ai' | 'rule'; version: number; ai?: Attribution
   original?: {zh:string; start:number; end:number}
   draft?: {ja:string; model:string; runId:string}
   reviewReason?: string
@@ -23,6 +26,7 @@ export type Project = {
   schemaVersion: 1; id: string; revision: number; name: string; sample: boolean
   mediaName: string; duration: number | null; selected: number; cues: Cue[]
   preferences?: Preferences; attempts?: Attempt[]
+  agentTasks?: AgentTask[]
   asr?: Recognition
   initialSegments?: {id:string;start:number;end:number;zh:string}[]
   lastExport?: {video:boolean;bilingual:boolean}
@@ -86,8 +90,6 @@ export function currentAt(cues: Cue[], time: number) {
   return last
 }
 export const missing = (c: Cue) => [c.zh, c.ja].some(t => t.split('\n').some(l => !l.trim()) || t.includes('-->'))
-export const numbers = (s: string) => (s.normalize('NFKC').match(/\d+(?:\.\d+)?/g) ?? [])
-  .map(n => n.replace(/^0+(?=\d)/, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''))
 export type Issue = { title: string; text: string }
 export function checks(p: Project) {
   let furthest = 0
@@ -96,6 +98,9 @@ export function checks(p: Project) {
     const a = numbers(c.zh), b = numbers(c.ja)
     if (c.ja.trim() && c.zh.trim() && [...a].sort().join('|') !== [...b].sort().join('|')) {
       issues.push({title: '数字不一致', text: '中文为 ' + (a.join('、') || '无数字') + '，日语为 ' + (b.join('、') || '无数字') + '。请核对数量和单位。'})
+    } else if (a.length && b.length && c.zh.trim()) {
+      const { issue } = numeric(c)
+      if(issue)issues.push({title:'数值与单位不一致',text:issue+'。请复核单位对应关系或换算。'})
     }
     if (c.changed) issues.push({title: '原文已修改', text: '已保留现有译文，请核对是否仍符合原意。'})
     const overlap = i > 0 && p.cues[furthest].end > c.start
@@ -109,6 +114,7 @@ export function checks(p: Project) {
 export function edit(p: Project, n: number, patch: Partial<Cue>) {
   const cues = [...p.cues]
   const old = cues[n], c = { ...old, ...patch }
+  if (old.locked !== c.locked || old.confirmed !== c.confirmed) c.version++
   if (['zh', 'ja', 'start', 'end'].some(k => k in patch)) {
     c.confirmed = false
     c.exception = ''
@@ -141,7 +147,7 @@ export async function request(path: string, init?: RequestInit) {
   const response = await fetch('/api/' + path, init).catch(() => {throw new Error('本机服务连接失败，请重新启动工作台。')})
   if (!response.ok) {
     const data = await response.json().catch(() => ({}))
-    throw new Error(typeof data.detail === 'string' ? data.detail : '数据验证失败，请检查项目内容。')
+    throw Object.assign(new Error(typeof data.detail === 'string' ? data.detail : '数据验证失败，请检查项目内容。'),{status:response.status})
   }
   return response
 }

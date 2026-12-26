@@ -8,7 +8,7 @@ const entry='导入视频 / 字幕'
 test.skip(!process.env.FRAMELINGO_ASR_TESTS,'Run python -m tools.prepare_asr_checks and set FRAMELINGO_ASR_TESTS=1')
 test.beforeEach(async({page})=>{
   await page.goto('/')
-  await page.getByRole('button',{name:'体验示例',exact:true}).click()
+  await page.getByRole('button',{name:'打开内置项目',exact:true}).click()
   await saved(page)
   await btn(page,entry).click()
 })

@@ -6,7 +6,7 @@ export const defaults: Preferences = {tone:'polite', terms:[]}
 export type Strategy = 'A' | 'B'
 export type Mode = 'candidate' | 'fill' | 'pair'
 export type Attribution = {
-  runId:string; model:string; strategy:Strategy; prompt:string
+  runId:string; model:string; strategy:Strategy|'agent'; prompt:string; contextIds?:string[]
   stale: ('terms'|'tone'|'context')[]
 }
 export const labels = {
@@ -14,7 +14,8 @@ export const labels = {
   failed:'失败', canceled:'已取消', stale:'结果过期', interrupted:'已中断',
 }
 export type Usage = {ms:number; inputTokens?:number; outputTokens?:number; estimatedCny?:number}
-export type Attempt = Omit<Attribution,'stale'> & Usage & {
+export type Attempt = Omit<Attribution,'stale'|'strategy'|'contextIds'> & Usage & {
+  strategy:Strategy
   provider:string; cueId:string; partnerId?:string; at:string; state:keyof typeof labels; reason:string
 }
 export type Service = {
@@ -65,12 +66,15 @@ export function aiChecks(c:Cue, prefs?: Preferences) {
 }
 
 function stale(c:Cue, key:Attribution['stale'][number]):Cue {
-  if(!c.ai || c.ai.strategy!=='B') return c
+  if(!c.ai || c.ai.strategy==='A') return c
   const flags=[...new Set([...c.ai.stale,key])]
   return {...c, confirmed:false, exception:'', ai:{...c.ai,stale:flags}}
 }
 export function markContextChanged(cues:Cue[], i:number) {
-  for(const n of [i-1,i+1]) if(cues[n]) cues[n]=stale(cues[n],'context')
+  for(const n of [i-1,i+1]) {
+    const c=cues[n]
+    if(c && (c.ai?.strategy!=='agent' || c.ai.contextIds?.length)) cues[n]=stale(c,'context')
+  }
 }
 function rules(zh:string,settings:Preferences) {
   return JSON.stringify(termMatches(zh,settings.terms).map(t=>[t.zh,t.ja,...t.variants]))
@@ -123,6 +127,8 @@ export function writeTranslation(p:Project, item:Item, result:Attempt, text:stri
   return setAttempt({...p,cues},result)
 }
 export function resume(p:Project):Project {
+  if(p.agentTasks?.some(t=>t.status==='running')) p={...p,agentTasks:p.agentTasks.map(t=>
+    t.status==='running'?{...t,status:'stopped',summary:'上次任务已中断，未写入。请重新发起。'}:t)}
   if(!p.attempts?.length)return p
   const attempts=p.attempts.map((a):Attempt=>a.state==='running' || a.state==='candidate'
     ? {...a,state:'interrupted',reason:'interrupted'}:a)
