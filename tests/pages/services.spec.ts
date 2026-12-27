@@ -1,3 +1,4 @@
+import {openFixture} from '../sample'
 import {test,expect,type Page} from '@playwright/test'
 
 const button=(p:Page,name:string)=>p.getByRole('button',{name,exact:true})
@@ -7,18 +8,20 @@ const service=(page:Page)=>page.getByLabel('翻译服务',{exact:true})
 
 test.beforeEach(async({page})=>{
   await page.goto('./')
-  await expect(button(page,'打开内置项目')).toBeVisible()
+  await expect(button(page,'导入视频 / 字幕')).toBeVisible()
 })
 
 test('home keeps projects and the assistant behind separate entries',async({page})=>{
-  await expect(button(page,'打开内置项目')).toBeEnabled()
+  await expect(button(page,'打开内置项目')).toHaveCount(0)
+  await expect(page.getByRole('heading',{name:'使用说明'})).toBeVisible()
   await expect(page.locator('.hub-links button')).toHaveText(['剪辑助手','项目库'])
   await expect(page.locator('body')).not.toContainText(/使用指南|模型状态|检查数字差异|回收站/)
   await button(page,'项目库').click()
   await expect(page.locator('.no-results')).toContainText('暂无项目')
   await button(page,'返回首页').click()
   await button(page,'剪辑助手').click()
-  await expect(button(page,'检查数字差异')).toBeEnabled()
+  await expect(page.locator('.assistant-launcher')).toContainText('请先导入')
+  await expect(button(page,'检查数字差异')).toHaveCount(0)
   await expect(page.locator('.project-manager')).toHaveCount(0)
 })
 
@@ -37,7 +40,7 @@ for (const [id,model,endpoint] of [
       expect(r.postDataJSON().model).toBe(model)
       await route.fulfill({json:{choices:[{finish_reason:'stop',message:{content:JSON.stringify({id:6,ja:'候補です。'})}}]}})
     })
-    await button(page,'打开内置项目').click()
+    await openFixture(page)
     await button(page,'AI 翻译').click()
     await input(page).fill('draft-for-first-provider')
     await service(page).selectOption(id)
@@ -98,7 +101,7 @@ test('a connection error is explained directly instead of resending the whole ba
 
 test('custom endpoint rejects insecure or ambiguous addresses, always clears secrets after an address change',async({page})=>{
   await page.setViewportSize({width:360,height:800})
-  await button(page,'打开内置项目').click()
+  await openFixture(page)
   await button(page,'AI 翻译').click()
   await service(page).selectOption('custom')
   await page.getByLabel('模型 ID').fill('sample-v1')
@@ -125,7 +128,7 @@ test('custom endpoint rejects insecure or ambiguous addresses, always clears sec
 test('replacing a saved key in another tab invalidates a pending approval',async({page,context})=>{
   let calls=0
   await page.route('**/chat/completions',async route=>{calls++;await route.abort()})
-  await button(page,'打开内置项目').click()
+  await openFixture(page)
   await expect(page.locator('.save.saved')).toBeVisible()
   await button(page,'单句重译').click()
   await input(page).fill(secret)
@@ -146,7 +149,7 @@ test('replacing a saved key in another tab invalidates a pending approval',async
 })
 
 test('storage failure is visible and does not activate an unsaved key',async({page})=>{
-  await button(page,'打开内置项目').click()
+  await openFixture(page)
   await expect(page.locator('.save.saved')).toBeVisible()
   await page.evaluate(()=>{
     const open=indexedDB.open.bind(indexedDB)

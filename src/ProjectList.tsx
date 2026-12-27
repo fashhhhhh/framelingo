@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUpDown, Check, Clapperboard, Copy, Ellipsis, FileText, FolderOpen, ListFilter, Pencil, RotateCcw, Search, Trash2, X } from 'lucide-react'
 import { asset } from './runtime'
 import { clock, message, request, type Summary } from './model'
-import { lastKey, practiceKey } from './useProject'
+import { copyVideo, forgetVideo } from './mediaStore'
+import { lastProject, rememberProject } from './useProject'
 import { Modal } from './Modal'
 
 export function useCatalog(includeTrash=true){
@@ -16,7 +17,11 @@ export function useCatalog(includeTrash=true){
     try{
       const list=async(path:string):Promise<Summary[]> => (await request(path)).json()
       const [active,deleted]=await Promise.all([list('projects'),includeTrash?list('trash'):[]])
-      if(token===generation.current){setProjects(active);setTrash(deleted)}
+      if(token===generation.current){
+        // Preserve edited legacy projects, hide untouched starter records.
+        setProjects(active.filter(p=>!p.sample||p.revision>1||p.name!=='手冲咖啡入门'))
+        setTrash(deleted)
+      }
     }catch(e){if(token===generation.current)setError(message(e))}
   }
   useEffect(()=>{
@@ -60,7 +65,7 @@ function ConfirmAction({choice,projects,close,submit}:{choice:Choice;projects:Su
     copy:'复制字幕、术语、校对进度和转写记录。副本独立保存，不重复计算模型调用记录。',
     trash:'移入回收站后可以恢复。原视频、导入的字幕和已导出的文件都会保留。',
     restore:'恢复到本机项目列表，保留删除前的字幕、术语和校对进度。',
-    purge:'项目内的字幕、术语和调用记录将被永久删除，无法恢复。原素材和已导出的文件不受影响。'
+    purge:'项目内的字幕、术语、调用记录和浏览器中的视频副本将被永久删除，无法恢复。原素材和已导出的文件不受影响。'
   }
   async function run(){
     if(pending||invalid)return
@@ -128,7 +133,7 @@ export function ProjectList({catalog,select,loading,editor}:Props){
   const [choice,choose]=useState<Choice>()
   const [success,setSuccess]=useState('')
   const source=deleted?trash:projects
-  const last=localStorage.getItem(lastKey)
+  const last=lastProject()
   const search=query.toLowerCase().trim()
   const matching=source?.filter(p=>(!filter||(!p.error&&stage(p)===filter))&&p.name.toLowerCase().includes(search))
   if(sort==='name')matching?.sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true}))
@@ -149,13 +154,19 @@ export function ProjectList({catalog,select,loading,editor}:Props){
     const result=await (await request('projects/'+item.id+'/manage',{
       method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
     })).json()
-    if((action==='trash'||action==='purge')&&last===item.id)localStorage.removeItem(lastKey)
-    if((action==='trash'||action==='purge')&&localStorage.getItem(practiceKey)===item.id)localStorage.removeItem(practiceKey)
+    if((action==='trash'||action==='purge')&&last===item.id)rememberProject(null)
+    let warning=''
+    if(item.video){
+      try{
+        if(action==='purge')await forgetVideo(item.id)
+        if(action==='copy')await copyVideo(item.id,result.id)
+      }catch{warning=action==='copy'?'，副本需重新关联视频':'，浏览器内的视频副本清理失败'}
+    }
     if(active && action==='rename')editor.renamed(name,result.revision)
     if(active && (action==='trash'||deleted)){editor.leave();return}
     choose(undefined)
     if(action==='rename'||action==='copy'){reset();setSort('recent')}
-    setSuccess({copy:'已创建副本',rename:'项目已重命名',trash:'已移入回收站',restore:'已恢复到项目列表',purge:'已永久删除'}[action])
+    setSuccess({copy:'已创建副本',rename:'项目已重命名',trash:'已移入回收站',restore:'已恢复到项目列表',purge:'已永久删除'}[action]+warning)
     await refresh()
   }
   return <section className="project-manager" aria-label="项目管理">
@@ -173,7 +184,7 @@ export function ProjectList({catalog,select,loading,editor}:Props){
         <label className="library-search"><Search/><input type="search" placeholder="搜索项目" aria-label="搜索项目" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       </div>}
     </div>
-    {deleted&&<p className="trash-note">回收站不会自动清空。永久删除只影响项目记录，原素材与导出文件都会保留。</p>}
+    {deleted&&<p className="trash-note">回收站不会自动清空。永久删除会清除本项目的视频副本，原素材与导出文件都会保留。</p>}
     {error&&<div className="recent-error" role="alert">{error}<button onClick={refresh}>刷新列表</button></div>}
     {success&&<div className="manage-result" role="status"><Check/>{success}<button aria-label="隐藏提示" onClick={()=>setSuccess('')}><X/></button></div>}
     {!projects ? !error&&<p>读取项目中…</p>:

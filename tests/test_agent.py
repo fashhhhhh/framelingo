@@ -77,3 +77,14 @@ def test_agent_bad_response_not_relayed(local, monkeypatch, content):
     result = local.post(path, json=approval)
     assert result.json()["failure"] == "format"
     assert KEY not in result.text and "content" not in result.json()
+
+
+def test_frame_preview_only_allows_bounded_inline_images(local):
+    frame = dict(ms=18000, url="data:image/jpeg;base64,/9j/2Q==")
+    data = dict(cueId=str(uuid4()), instruction="JSON only", content='{"mode":"chat"}')
+    for frames in [[dict(frame, url="https://fixture.invalid/image")], [frame]*9, [dict(frame, ms=-1)]]:
+        assert local.post(ROOT+"agent/preview", json=dict(data, frames=frames)).status_code == 422
+    view = local.post(ROOT+"agent/preview", json=dict(data, frames=[frame])).json()
+    assert view["items"][0]["body"]["messages"][1]["content"] == [
+        {"type": "text", "text": data["content"]},
+        {"type": "image_url", "image_url": {"url": frame["url"]}}]

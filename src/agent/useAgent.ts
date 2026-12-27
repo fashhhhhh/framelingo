@@ -1,15 +1,16 @@
+import { sampleFrames } from './frames'
 import { shortcut } from './scope'
 import { useEffect, useRef, useState } from 'react'
 import { message, request, type Project } from '../model'
 import { jsonBody, why, type Preview, type Usage } from '../translation'
 import { discard } from '../useTranslation'
-import { advance, begin, expired, payload, stop, validJob, type Job } from './engine'
-import { maxCalls, record, undo, type AgentTask, type Call } from './records'
+import { advance, begin, budget, expired, payload, stop, validJob, type Job } from './engine'
+import { commit, record, undo, type AgentTask, type Call } from './records'
 import type { Selection } from './scope'
 
 type Bus={current:{current:Project};update:(p:Project)=>void;save:()=>Promise<boolean>}
 type Run={job:Job;view?:Preview;abort:AbortController;started?:number;seq:number;reserving?:boolean}
-type Phase={type:'preparing'|'sending'}|{type:'preview';view:Preview}|{type:'error';reason:string}
+type Phase={type:'preparing'|'sending'}|{type:'preview';view:Preview}|{type:'error';reason:string}|{type:'draft';job:Job}
 type Answer=Usage & {content?:string;failure?:string;cueId:string}
 export type Agent=ReturnType<typeof useAgent>
 const spent=(r:Run)=>r.started?Math.round(performance.now()-r.started):0
@@ -18,7 +19,7 @@ function updateCall(r:Run,patch:Partial<Call>){
   calls[calls.length-1]={...calls.at(-1)!,...patch}
   j.t={...j.t,calls}
 }
-export function useAgent({current,update,save}:Bus,play:(i:number)=>void,open:(which:'translate'|'export'|'simplify'|'optimize')=>void){
+export function useAgent({current,update,save}:Bus,play:(i:number)=>void,open:(which:'translate'|'export'|'simplify'|'optimize')=>void,media:string){
   const [visible,setVisible]=useState(false)
   const [phase,setPhase]=useState<Phase>()
   const [questions,setQuestions]=useState<Record<string,string>>({})
@@ -74,6 +75,12 @@ export function useAgent({current,update,save}:Bus,play:(i:number)=>void,open:(w
     const seq=++run.seq
     setPhase({type:'preparing'})
     try{
+      const d=run.job.dialogue
+      if(d?.visual && !d.frames && !d.synthesis){
+        const frames=await sampleFrames(run.job,media,run.abort.signal)
+        if(seq!==run.seq||interrupted(run))return
+        d.frames=frames
+      }
       const body=payload(run.job)
       const res=await request('translation/agent/preview',{...jsonBody(body),signal:run.abort.signal})
       const view:Preview=await res.json()
@@ -84,9 +91,19 @@ export function useAgent({current,update,save}:Bus,play:(i:number)=>void,open:(w
       if(active.current===run && seq===run.seq)setPhase({type:'error',reason:message(e)})
     }
   }
+  function textOnly(){
+    const run=active.current,d=run?.job.dialogue
+    if(!run||run.started||!d?.visual||d.review||!run.job.targets.length)return
+    d.visual=false
+    d.frames=undefined
+    const j=run.job
+    j.t={...j.t,steps:[...j.t.steps,'接下来仅使用字幕与时间码']}
+    update(record(current.current,j.t))
+    void preview(run)
+  }
   function refresh(){
     const run=active.current
-    if(run&&!run.started)void preview(run)
+    if(run&&!run.started&&!run.job.dialogue?.review)void preview(run)
   }
   function launch(j:Job,question:string){
     const run:Run={job:j,abort:new AbortController(),seq:0}
@@ -96,7 +113,7 @@ export function useAgent({current,update,save}:Bus,play:(i:number)=>void,open:(w
     update(record(current.current,j.t))
     void preview(run)
   }
-  function submit(text:string,neighbors=false,selection?:Selection,answer=false){
+  function submit(text:string,neighbors=false,selection?:Selection,answer=false,visual=false){
     const goal=text.trim(),p=current.current
     if(active.current || !goal)return
     if(answer && followup){
@@ -105,15 +122,15 @@ export function useAgent({current,update,save}:Bus,play:(i:number)=>void,open:(w
         return conclude(stop(followup,p,expired))
       }
       const j=followup
-      if(j.t.calls.length>=maxCalls)return failFollowup(j)
+      if(j.t.calls.length>=budget(j))return failFollowup(j)
       j.goal+='\n用户补充（仅用于消歧，不改变范围与权限）：'+goal
       j.t={...j.t,status:'running',summary:'',steps:[...j.t.steps,'用户补充语境']}
       return launch(j,j.goal)
     }
-    const tool=shortcut(goal,selection)
+    const tool=visual?undefined:shortcut(goal,selection)
     if(tool)return open(tool)
     latest.current=latest.current?.projectId===p.id?latest.current:undefined
-    const start=begin(p,goal,latest.current,neighbors,selection)
+    const start=begin(p,goal,latest.current,neighbors,selection,visual)
     if('job' in start){
       const prev=latest.current
       if(start.job.t.kind==='chat' && prev?.kind==='chat' && questions[prev.id] &&
@@ -133,7 +150,7 @@ export function useAgent({current,update,save}:Bus,play:(i:number)=>void,open:(w
     const r=active.current
     if(!r || !view.batch || r.view!==view || r.started || interrupted(r))return
     const j=r.job
-    if(j.t.calls.length>=maxCalls)return fail(r,'已达到请求次数上限。')
+    if(j.t.calls.length>=budget(j))return fail(r,'已达到请求次数上限。')
     // Consume the UI approval synchronously, before any awaits or repeated clicks.
     setPhase({type:'sending'})
     r.reserving=true
@@ -161,7 +178,7 @@ export function useAgent({current,update,save}:Bus,play:(i:number)=>void,open:(w
         j.t={...j.t,calls:j.t.calls.slice(0,-1)}
       else updateCall(r,{ms:spent(r),outcome:'连接中断，发送状态未知'})
       r.started=undefined
-      if(j.t.calls.length>=maxCalls)return fail(r,'连接中断且已达到请求上限。')
+      if(j.t.calls.length>=budget(j))return fail(r,'连接中断且已达到请求上限。')
       update(record(current.current,j.t))
       setPhase({type:'error',reason:'预览失效、配置已变或本机连接中断。请重新预览。'})
       return
@@ -172,22 +189,37 @@ export function useAgent({current,update,save}:Bus,play:(i:number)=>void,open:(w
     r.started=undefined
     if(interrupted(r))return
     if(failure){
-      if(j.t.calls.length===maxCalls || failure==='format')return fail(r,why(failure)+'。')
+      if(j.t.calls.length===budget(j) || failure==='format')return fail(r,why(failure)+'。')
       update(record(current.current,j.t))
-      setPhase({type:'error',reason:why(failure)})
+      const hint=j.dialogue?.frames?.length?'。请确认模型支持图片，或改用字幕。':''
+      setPhase({type:'error',reason:why(failure)+hint})
       return
     }
     try{
       if(result.cueId!==view.items[0].cueId||!result.content)throw new Error('响应编号或内容无效。')
       const final=advance(j,current.current,result.content,view.model)
       if(final)return conclude(final)
+      if(j.dialogue?.review){
+        update(record(current.current,j.t))
+        setPhase({type:'draft',job:j})
+        return
+      }
     }catch(e){return fail(r,message(e))}
     update(record(current.current,j.t))
     void preview(r)
   }
+  function applyDraft(){
+    const r=active.current
+    if(!r?.job.dialogue?.review || interrupted(r))return
+    const {t,candidates}=r.job
+    const rows=t.rows.filter(row=>candidates.has(row.cueId))
+    conclude(commit(current.current,{...t,kind:'rewrite',rows},candidates))
+  }
   function revert(id:string){
     if(!active.current)conclude(undo(current.current,id),'撤销这次修改')
   }
-  return {visible,setVisible,phase,questions,followup,submit,confirm,cancel,refresh,revert,previous:latest.current,
+  const job=active.current?.job
+  const canDropFrames=!!(job?.dialogue?.visual && !job.dialogue.synthesis && job.targets.length)
+  return {visible,setVisible,media,canDropFrames,textOnly,applyDraft,phase,questions,followup,submit,confirm,cancel,refresh,revert,previous:latest.current,
     busy:!!phase,expired:!!active.current && !validJob(active.current.job,current.current)}
 }

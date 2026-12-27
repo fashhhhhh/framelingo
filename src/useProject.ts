@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { id, message, request, send, type Project } from './model'
 import { resume } from './translation'
+import { storeVideo } from './mediaStore'
+const lastKey='framelingo.current'
+export function lastProject(){
+  try{return localStorage.getItem(lastKey)}catch{return null}
+}
+export function rememberProject(id:string|null){
+  try{
+    if(id)localStorage.setItem(lastKey,id)
+    else localStorage.removeItem(lastKey)
+  }catch{ /* Blocked browser preferences must not interrupt project saves. */ }
+}
 
-export const practiceKey='framelingo.practice'
-export const lastKey = 'framelingo.current'
 export async function fetchProject(key:string):Promise<Project> {
   const project:Project=await (await request('projects/'+encodeURIComponent(key))).json()
   if(project.asr){
@@ -15,7 +24,9 @@ export async function fetchProject(key:string):Promise<Project> {
 }
 
 // Only one disk write in flight. Edits made meanwhile are coalesced into the next snapshot.
-export function useProject(initial: Project) {
+export function useProject(initial: Project, file?:File) {
+  const pendingFile=useRef(initial.revision===0?file:undefined)
+  const [videoWarning,setVideoWarning]=useState(false)
   const [project, show] = useState(initial)
   const current = useRef(initial)
   const dirty = useRef(initial.revision === 0)
@@ -33,9 +44,16 @@ export function useProject(initial: Project) {
       try {
         while (dirty.current) {
           const snapshot = current.current
+          const media=pendingFile.current
           const result = await request('projects/' + snapshot.id, send({...snapshot, revision: version.current}, 'PUT'))
           version.current = (await result.json()).revision
-          localStorage.setItem(lastKey, snapshot.id)
+          rememberProject(snapshot.id)
+          // Only associate media after the project revision check succeeds.
+          if(media){
+            try{await storeVideo(snapshot,media);setVideoWarning(false)}
+            catch{setVideoWarning(true)}
+            if(pendingFile.current===media)pendingFile.current=undefined
+          }
           dirty.current = snapshot !== current.current
         }
         setError('')
@@ -51,7 +69,8 @@ export function useProject(initial: Project) {
     })()
     return inflight.current
   },[])
-  const update=useCallback((next:Project)=>{
+  const update=useCallback((next:Project,media?:File)=>{
+    if(media)pendingFile.current=media
     current.current = next
     show(next)
     dirty.current = true
@@ -59,7 +78,7 @@ export function useProject(initial: Project) {
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(save, 360)
   },[save])
-  async function open(next: Project, copy = false) {
+  async function open(next: Project, media?:File, copy = false) {
     if (!copy && !await save()) return false
     if (copy) {
       if (inflight.current) await inflight.current
@@ -67,18 +86,20 @@ export function useProject(initial: Project) {
       next = { ...current.current, id:key, name: (current.current.name.slice(0,150) + ' 副本'), revision: 0,
         agentTasks:current.current.agentTasks?.map(t=>({...t,projectId:key})) }
     }
+    pendingFile.current=next.revision===0?media:undefined
+    setVideoWarning(false)
     version.current = next.revision
     current.current = next
     show(next)
     dirty.current = next.revision === 0
-    if (!dirty.current) localStorage.setItem(lastKey, next.id)
+    if (!dirty.current) rememberProject(next.id)
     setStatus(dirty.current ? 'dirty' : 'saved')
     setError('')
     void save()
     return true
   }
   useEffect(() => {
-    if(initial.revision) localStorage.setItem(lastKey,initial.id)
+    if(initial.revision) rememberProject(initial.id)
     void save()
     const hide = () => { if (document.hidden) void save() }
     const warn = (e: BeforeUnloadEvent) => {
@@ -97,5 +118,5 @@ export function useProject(initial: Project) {
     current.current={...current.current,name,revision}
     show(current.current)
   }
-  return { project, current, status, error, update, save, open, version, renamed }
+  return { project, current, status, error, videoWarning, update, save, open, version, renamed }
 }

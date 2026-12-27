@@ -122,7 +122,7 @@ export async function translate(path:string,data:any,signal?:AbortSignal|null){
   if(route==='status')return {...status,storageError}
   function authorize(items:Item[],agent=false){
     if(!connection)return null
-    if(items.some(item=>item.body.messages.some(m=>m.content.includes(connection.key))))
+    if(items.some(item=>JSON.stringify(item.body.messages).includes(connection.key)))
       throw new Error('请勿在请求正文中填写密钥。')
     const batch=id()
     tickets.set(batch,{revision:connection.revision,items:new Map(items.map(r=>[r.cueId,r])),
@@ -130,11 +130,15 @@ export async function translate(path:string,data:any,signal?:AbortSignal|null){
     return batch
   }
   if(route==='agent' && action==='preview'){
-    const {instruction,content,cueId}=data
+    const {instruction,content,cueId,frames}=data
     const options=modelOptions(connection)
-    const body={model:status.model,...options,messages:[{role:'system',content:instruction},{role:'user',content}]}
+    if(frames && (!Array.isArray(frames)||frames.length>8||frames.some(f=>!Number.isInteger(f?.ms)||f.ms<0||
+      typeof f.url!=='string'||f.url.length>500000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(f.url))))
+      throw new Error('预览截图格式错误。')
+    const input=frames?.length?[{type:'text',text:content},...frames.map((f:{url:string})=>({type:'image_url',image_url:{url:f.url}}))]:content
+    const body={model:status.model,...options,messages:[{role:'system',content:instruction},{role:'user',content:input}]}
     const item={cueId,number:0,body}
-    return {...status,batch:authorize([item],true),items:[item],prompt:'fl.agent.3'}
+    return {...status,batch:authorize([item],true),items:[item],prompt:'fl.agent.4'}
   }
   if(route==='preview'){
     const rows=prepare(data,connection)

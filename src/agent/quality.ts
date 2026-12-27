@@ -16,7 +16,7 @@ export function checkCandidate(p:Project,i:number,ja:string,goal:string){
   const freeze=/(?:数字|数值|单位).{0,10}(?:别动|不动|别改|不改|不变|保留)|(?:保留|不改|别动|别改|不要改|不要动|保持).{0,8}(?:数字|数值|单位)/.test(goal)
   if(missing(copy) || !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ja) ||
     /(?:https?:\/\/|\x60\x60\x60|<[^>]+>)/i.test(ja))errors.push('请返回有效日语字幕')
-  if(freeze && !equal(quantities(c.ja).map(q=>q.label),quantities(ja).map(q=>q.label)))errors.push('必须保留原日译的数字与单位')
+  if(c.ja && freeze && !equal(quantities(c.ja).map(q=>q.label),quantities(ja).map(q=>q.label)))errors.push('必须保留原日译的数字与单位')
   const issue=numeric(copy).issue
   if(issue){
     if((freeze || /半分钟/.test(c.zh)) && equal(pairs(ja),pairs(c.ja)))warning.push('原有数字差异仍需复核')

@@ -184,6 +184,7 @@ class Project(Record):
     name: str = Field(min_length=1, max_length=160)
     sample: bool
     mediaName: str = ""
+    mediaId: UUID | None = None
     duration: int | None = Field(default=None, gt=0)
     selected: int = Field(ge=0)
     cues: list[Cue] = Field(min_length=1)

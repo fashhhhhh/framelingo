@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, FolderOpen, Play, Sparkles, Upload } from 'lucide-react'
+import { ArrowLeft, ArrowRight, FolderOpen, History, Settings, Sparkles, Upload } from 'lucide-react'
 import { asset } from './runtime'
-import { message, sample, type Project } from './model'
+import { message, type Project, type Summary } from './model'
 import { ProjectList, useCatalog } from './ProjectList'
-import { fetchProject, practiceKey } from './useProject'
+import { fetchProject, lastProject } from './useProject'
 import { Launcher, type Starter } from './agent/Starters'
+import { SettingsDialog } from './Settings'
 import { ImportDialog } from './ImportDialog'
 
 const entries=[
@@ -13,7 +14,7 @@ const entries=[
 ]
 
 type Props={route:string;open:(p:Project,media?:File,task?:Starter)=>Promise<boolean>; warning?:string}
-function Overview({begin,demo}:{begin:()=>void;demo:()=>void}){
+function Overview({begin,recent,resume,loading}:{begin:()=>void;recent?:Summary;resume:()=>void;loading:boolean}){
   const [dual,setDual]=useState(true)
   return <>
     <section className="hero">
@@ -32,8 +33,9 @@ function Overview({begin,demo}:{begin:()=>void;demo:()=>void}){
         <p>拖入 MP4 视频或中文 SRT 字幕</p>
         <div className="start-actions">
           <button className="primary" onClick={begin}><Upload/>导入视频 / 字幕</button>
-          {!localStorage.getItem(practiceKey) && <button className="outline" onClick={demo} title="手冲咖啡入门 · 18 句双语字幕"><Play/>打开内置项目</button>}
+          {recent && <button className="outline" disabled={loading} onClick={resume} title={recent.name}><History/>继续编辑</button>}
         </div>
+        {recent && <div className="last-project"><span>{recent.name}</span>已确认 {recent.confirmed} / {recent.count} 句</div>}
       </div>
     </section>
     <div className="hub-links">
@@ -41,10 +43,18 @@ function Overview({begin,demo}:{begin:()=>void;demo:()=>void}){
         <span><Icon/></span>{name}<ArrowRight/>
       </button>)}
     </div>
+    <section className="quick-guide" aria-label="使用说明">
+      <h2>使用说明</h2>
+      <ol>
+        <li><b>导入素材</b><span>用 MP4 转写中文，或导入已有的 SRT 字幕。</span></li>
+        <li><b>翻译与校对</b><span>手填日语或使用 AI 翻译，点击时间码回放核对。</span></li>
+        <li><b>导出成品</b><span>选择日语或中日双语，导出字幕视频或 SRT。</span></li>
+      </ol>
+    </section>
   </>
 }
 
-function Tools({route,open,demo}:{route:string;open:Props['open'];demo:(task:Starter)=>void}){
+function Tools({route,open,begin}:{route:string;open:Props['open'];begin:()=>void}){
   const catalog=useCatalog(route==='#library')
   const [loading,setLoading]=useState(false)
   async function select(id:string,task?:Starter){
@@ -54,16 +64,20 @@ function Tools({route,open,demo}:{route:string;open:Props['open'];demo:(task:Sta
     finally{setLoading(false)}
   }
   if(route==='#library')return <ProjectList catalog={catalog} select={select} loading={loading}/>
+  const last=lastProject()
+  const recent=catalog.projects?.find(p=>p.id===last&&!p.error&&!p.sample)
   return <>
     {catalog.error && <div className="recent-error" role="alert">{catalog.error}
       <button onClick={catalog.refresh}>重试</button></div>}
-    <Launcher projects={catalog.projects} loading={loading} open={(id,task)=>id?select(id,task):demo(task)}/>
+    {route==='#assistant'?<Launcher projects={catalog.projects} loading={loading} open={select}/>:
+      <Overview begin={begin} recent={recent} loading={loading} resume={()=>{if(recent)void select(recent.id)}}/>}
   </>
 }
 
 export function Home({route,open,warning}:Props){
   const section=entries.find(item=>item.path===route)
   const [files,setFiles]=useState<File[]>()
+  const [settings,setSettings]=useState(false)
   const [drag,setDrag]=useState(false)
   const depth=useRef(0)
   useEffect(()=>{
@@ -71,11 +85,6 @@ export function Home({route,open,warning}:Props){
     window.scrollTo(0,0)
   },[section])
   function begin(){setFiles([])}
-  function demo(task?:Starter){
-    const project=sample()
-    localStorage.setItem(practiceKey,project.id)
-    return open(project,undefined,task)
-  }
   return <div className="hub" onDragOver={e=>{e.preventDefault()}}
     onDragEnter={e=>{if(e.dataTransfer.types.includes('Files')&&!document.querySelector('dialog[open]')){depth.current++;setDrag(true)}}}
     onDragLeave={()=>{depth.current=Math.max(0,depth.current-1);if(!depth.current)setDrag(false)}}
@@ -88,14 +97,15 @@ export function Home({route,open,warning}:Props){
     <header><div className="hub-bar">
       {section && <button className="icon" aria-label="返回首页" onClick={()=>location.hash=""}><ArrowLeft/></button>}
       <div className="brand"><img alt="" src={asset('logo.svg')} /><b>译帧</b><strong>FrameLingo</strong></div>
+      <button aria-label="设置" title="设置" onClick={()=>setSettings(true)}><Settings/><span>设置</span></button>
       {section && <button className="primary" onClick={begin}><Upload/>导入视频 / 字幕</button>}
     </div></header>
     <div className="hub-main" role="main">
       {warning && <p role="alert">{warning}</p>}
-      {section ? <Tools key={route} route={route} open={open} demo={demo}/> :
-        <Overview begin={begin} demo={()=>demo()}/>}
+      <Tools key={route} route={route} open={open} begin={begin}/>
     </div>
     {drag && <div className="drag-target"><Upload/>松开以导入 MP4 或中文 SRT</div>}
+    {settings && <SettingsDialog close={()=>setSettings(false)}/>}
     {files && <ImportDialog close={()=>setFiles(undefined)} open={open} initialFiles={files}/>}
   </div>
 }

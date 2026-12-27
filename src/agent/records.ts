@@ -1,7 +1,7 @@
 import { id, type Cue, type Project } from '../model'
 import { defaults, termMatches, type Usage } from '../translation'
 
-export const promptVersion='fl.agent.3'
+export const promptVersion='fl.agent.4'
 export const maxCalls=5
 export const maxTargets=64
 export type Call=Usage & {model:string;provider:string;outcome:string}
@@ -15,7 +15,7 @@ export type AgentTask={
   status:'running'|'done'|'stopped'|'question';summary:string;prompt:string
   steps:string[];rows:Row[];calls:Call[];undoOf?:string;ms:number
 }
-export type Proposal={ja:string;reason:string;check:string;model?:string;contextIds?:string[]}
+export type Proposal={zh?:string;ja:string;reason:string;check:string;model?:string;contextIds?:string[]}
 export function task(p:Project,kind:AgentTask['kind']):AgentTask {
   return {id:id(),projectId:p.id,at:new Date().toISOString(),kind,status:'done',summary:'',prompt:promptVersion,
     steps:[],calls:[],rows:[],ms:0}
@@ -42,6 +42,9 @@ export function protection(c:Cue){
   if(!c.zh.trim())return '缺少中文'
   return ''
 }
+export function draftProtection(c:Cue){
+  return c.source==='empty'&&!c.ja&&!c.locked&&!c.confirmed?'':protection(c)
+}
 export function matches(p:Project,r:Row){
   const c=p.cues[r.number-1]
   return !!c && c.id===r.cueId && c.start===r.start && c.version===r.version
@@ -62,11 +65,13 @@ export function commit(p:Project,t:AgentTask,proposals:Map<string,Proposal>){
     const candidate=proposals.get(r.cueId)
     if(!candidate || r.state!=='pending' || t.kind!=='rewrite')return r
     const i=r.number-1, before=cues[i]
-    if(!matches(p,r) || protection(before))return {...r,state:'conflict',reason:'内容或保护状态已变'}
-    const {ja,reason,check,model,contextIds}=candidate
+    if(!matches(p,r) || (candidate.zh===undefined?protection(before):draftProtection(before)))return {...r,state:'conflict',reason:'内容或保护状态已变'}
+    const {zh=before.zh,ja,reason,check,model,contextIds}=candidate
     const draft=before.draft || (before.ai ? {ja:before.ja,model:before.ai.model,runId:before.ai.runId}
       : model?{ja,model,runId:t.id}:undefined)
-    const after:Cue={...before,ja,version:before.version+1,confirmed:false,locked:false,exception:'',
+    const after:Cue=zh!==before.zh && ja===before.ja
+      ? {...before,zh,changed:!!ja,exception:'',confirmed:false,version:before.version+1}
+      : {...before,zh,ja,version:before.version+1,confirmed:false,locked:false,exception:'',
       changed:model?false:before.changed,reviewReason:undefined,source:model?'ai':'rule',draft,
       ai:model?{strategy:'agent',model,runId:t.id,prompt:t.prompt,stale:[],contextIds}:before.ai}
     cues[i]=after
@@ -88,7 +93,7 @@ export function undo(p:Project,taskId?:string){
   const rows=last.rows.map(r=>{
     if(r.state!=='applied'||r.undone||!r.after||!r.before)return r
     const n=byId.get(r.cueId),now=n===undefined?undefined:cues[n]
-    const reason=!now?'已删除或重新断句':protection(now) || (
+    const reason=!now?'已删除或重新断句':draftProtection(now) || (
       now.version!==r.after.version || now.ja!==r.after.ja || now.zh!==r.after.zh ||
       now.start!==r.after.start || now.end!==r.after.end || now.source!==r.after.source ||
       now.reviewReason!==r.after.reviewReason || now.exception!==r.after.exception ||
@@ -97,11 +102,11 @@ export function undo(p:Project,taskId?:string){
       t.rows.push({cueId:r.cueId,version:r.version,number:n===undefined?r.number:n+1,start:r.start,state:'conflict',reason})
       return r
     }
-    const {ja,source,ai,draft,reviewReason,changed,exception}=r.before
-    const after={...now,ja,source,ai,draft,reviewReason,changed,exception,version:now.version+1}
+    const {zh,ja,source,ai,draft,reviewReason,changed,exception}=r.before
+    const after={...now,zh,ja,source,ai,draft,reviewReason,changed,exception,version:now.version+1}
     for(const key of ['ai','draft','reviewReason'] as const)if(!(key in r.before))delete after[key]
     cues[n]=after
-    t.rows.push({...row(p,n,'restored','已恢复改写前的译文和来源'),before:now,after,version:after.version})
+    t.rows.push({...row(p,n,'restored','已恢复改写前的字幕和来源'),before:now,after,version:after.version})
     restored++
     return {...r,undone:true}
   })

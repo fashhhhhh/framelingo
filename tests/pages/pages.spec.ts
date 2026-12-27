@@ -1,3 +1,4 @@
+import {openFixture} from '../sample'
 import {test,expect,type Page} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 const btn=(p:Page,name:string)=>p.getByRole('button',{name,exact:true})
@@ -19,7 +20,7 @@ test.beforeEach(async({page})=>{
 })
 
 test('example, split, merge, undo, lock protection, history and SRT round trip',async({page})=>{
-  await btn(page,'打开内置项目').click()
+  await openFixture(page)
   await saved(page)
   await expect(page.locator('video')).toHaveJSProperty('readyState',4)
   await btn(page,'锁定').click()
@@ -184,7 +185,7 @@ test('local speech preserves delayed starts, repeated utterances and the last ph
 })
 
 test('caption style changes the actual overlay, survives reopening and resets without styling SRT',async({page})=>{
-  await btn(page,'打开内置项目').click()
+  await openFixture(page)
   await saved(page)
   await btn(page,'导出').click()
   const ready=()=>expect(btn(page,'导出 MP4')).toBeEnabled()

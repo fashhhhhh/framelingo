@@ -41,31 +41,36 @@ export function RecognitionLog({cues,run,close,initial}:{initial?:Project['initi
   </Modal>
 }
 
+type Probe={file:File;duration:number;error?:string}
+export function probeVideo(file:File,done:(info:Probe)=>void){
+  const el=document.createElement('video')
+  const url=URL.createObjectURL(file)
+  const finish=(ok:boolean)=>{
+    clearTimeout(timeout)
+    el.onloadeddata=el.onerror=null
+    if(ok && el.videoWidth && el.duration>0 && Number.isFinite(el.duration)){
+      done({file,duration:Math.round(el.duration*1000)})
+    } else done({file,duration:0,error:'浏览器无法播放该视频，请更换可播放的 MP4 或选择中文 SRT。'})
+  }
+  const timeout=window.setTimeout(()=>finish(false),15000)
+  el.onloadeddata=()=>finish(true)
+  el.onerror=()=>finish(false)
+  el.muted=true
+  el.src=url
+  return ()=>{
+    clearTimeout(timeout)
+    el.onloadeddata=el.onerror=null
+    el.removeAttribute('src')
+    el.load()
+    URL.revokeObjectURL(url)
+  }
+}
+
 function useVideo(file?:File) {
-  const [video,setVideo]=useState<{file:File; duration:number; error?:string}>()
+  const [video,setVideo]=useState<Probe>()
   useEffect(()=>{
-    if(!file) {setVideo(undefined);return}
-    const el=document.createElement('video')
-    const url=URL.createObjectURL(file)
-    const finish=(ok:boolean)=>{
-      clearTimeout(timeout)
-      el.onloadeddata=el.onerror=null
-      if(ok && el.videoWidth && el.duration>0 && Number.isFinite(el.duration)){
-        setVideo({file,duration:Math.round(el.duration*1000)})
-      } else setVideo({file,duration:0,error:'浏览器无法播放该视频，请更换可播放的 MP4 或选择中文 SRT。'})
-    }
-    const timeout=window.setTimeout(()=>finish(false),15000)
-    el.onloadeddata=()=>finish(true)
-    el.onerror=()=>finish(false)
-    el.muted=true
-    el.src=url
-    return ()=>{
-      clearTimeout(timeout)
-      el.onloadeddata=el.onerror=null
-      el.removeAttribute('src')
-      el.load()
-      URL.revokeObjectURL(url)
-    }
+    if(!file){setVideo(undefined);return}
+    return probeVideo(file,setVideo)
   },[file])
   return file===video?.file ? video : undefined
 }
@@ -181,7 +186,7 @@ export function ImportDialog({close,open,current,initialFiles}:Props) {
     const project=create(title.trim(),preview.cues)
     if(preview.asr)project.asr=preview.asr
     try{
-      if(!await open(project,media))setError('原项目保存失败，请返回处理。')
+      if(!await open(project,video?.error?undefined:media))setError('原项目保存失败，请返回处理。')
     }finally{setPending(false)}
   }
   function dismiss(){
@@ -193,7 +198,7 @@ export function ImportDialog({close,open,current,initialFiles}:Props) {
     {icon:FileText,label:'选择中文 SRT',name:'中文 SRT',hint:'沿用已有时间码',file:srt,accept:'.srt',choose:inspect},
   ]
   return <Modal title="导入新项目" close={dismiss}>
-    <p>同时导入视频和 SRT 时，优先使用 SRT。</p>
+    <p>同时导入视频和 SRT 时，优先使用 SRT。视频副本会保存在当前浏览器，供下次继续编辑。</p>
     <div className="sources" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();drop(Array.from(e.dataTransfer.files))}}>
       {cards.map(({icon:Icon,label,name,hint,file,accept,choose})=><div key={label}>
         <label className={'drop'+(file?' picked':'')}>
@@ -224,11 +229,12 @@ export function ImportDialog({close,open,current,initialFiles}:Props) {
       <b>{speech && status?.ready ? status.model+' · '+status.device : '音视频仅在本机处理'}</b>
       {speech&&pages&&<small>首次转写需加载约 255 MB。</small>}
     </div></div>}
+    {video?.error && srt && <p role="alert">视频无法预览，进入校对时只导入字幕。</p>}
     {(error || (speech && (video?.error || status?.reason))) && <p role="alert">{error || video?.error || status?.reason}</p>}
     <div className="actions end">{progress ?
       <button className="outline" disabled={progress.phase==='stopping'} onClick={()=>active.current?.abort()}>取消转写</button> :
       <><button onClick={dismiss}>取消</button>
-        {preview || srt ? <button className="primary" disabled={!preview || !title.trim() || busy} onClick={enter}>进入校对</button> :
+        {preview || srt ? <button className="primary" disabled={!preview || !title.trim() || busy || (!!media && !video)} onClick={enter}>进入校对</button> :
         <button className="primary" disabled={!video?.duration || !status?.ready || !title.trim() || busy} onClick={recognize}>
           <AudioLines/>开始本地转写</button>}</>}
     </div>

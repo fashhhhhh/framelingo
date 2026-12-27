@@ -1,3 +1,4 @@
+import {openFixture} from '../sample'
 import {test,expect,type Page} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 
@@ -6,7 +7,7 @@ const videoButton='导出 MP4'
 
 test.beforeEach(async ({page})=>{
   await page.goto('/')
-  await page.getByRole('button',{name:'打开内置项目',exact:true}).click()
+  await openFixture(page)
   await expect(page.locator('.save.saved')).toBeVisible()
   await expect(page.locator('video')).toHaveJSProperty('readyState',4)
 })

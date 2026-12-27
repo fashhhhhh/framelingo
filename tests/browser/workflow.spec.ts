@@ -1,3 +1,4 @@
+import {openFixture} from '../sample'
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
@@ -11,7 +12,7 @@ const setTime = (p:Page, seconds:number) => p.locator('video').evaluate((v:HTMLV
 
 test.beforeEach(async({page})=>{
   await page.goto('/')
-  await page.getByRole('button',{name:'打开内置项目',exact:true}).click()
+  await openFixture(page)
   await saved(page)
   await expect(page.locator('.sub-overlay')).toContainText('20秒')
 })
@@ -83,7 +84,7 @@ test('SRT-only workflow, bad input, multiline, time editing, library and actual 
       (bilingual?'\n先等 3 秒。':'')+'\n\n')
   }
   await button(page,'本机项目').click()
-  await button(page,'新建内置项目副本').click()
+  await page.locator('.library-row').filter({hasText:'手冲咖啡入门'}).first().click()
   await saved(page)
   await button(page,'本机项目').click()
   await page.locator('.library-row').filter({hasText:'中文练习'}).first().click()
@@ -116,8 +117,6 @@ test('MP4 and SRT, seek, gaps, replay, typing while playing and reconnect',async
   await expect(selected(page)).toHaveAttribute('data-index','0')
   await saved(page)
   await page.reload()
-  await expect(page.locator('.context')).toContainText('demo.mp4')
-  await page.getByLabel('关联本地视频').setInputFiles('public/demo.mp4')
   await expect(page.locator('video')).toHaveJSProperty('readyState',4)
   await expect(input(page)).toHaveValue('テスト')
 })

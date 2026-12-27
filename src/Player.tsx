@@ -1,4 +1,6 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { captionModes, useSettings } from './Settings'
+import { playbackPosition, rememberPosition } from './mediaStore'
+import { forwardRef, useLayoutEffect, useEffect, useImperativeHandle, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { AudioLines, ChevronDown, Maximize, Minimize, Pause, Play, Repeat2, SkipBack, SkipForward, Video, Volume2, VolumeX } from 'lucide-react'
 import { asset, demoVideo } from './runtime'
 import { paint } from './web/captions'
@@ -43,7 +45,31 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
   const [aspect,setAspect]=useState(16/9)
   const [duration, setDuration] = useState(0)
   const [muted, setMuted] = useState(false)
-  const [mode,setMode] = useState(p.asr||!p.cues[p.selected].ja?'中日双语':'日语字幕')
+  const {settings}=useSettings()
+  const [automatic]=useState(p.asr||!p.cues[p.selected].ja?'中日双语':'日语字幕')
+  const [mode,setMode]=useState(settings.captions==='自动'?automatic:settings.captions)
+  useEffect(()=>setMode(settings.captions==='自动'?automatic:settings.captions),[settings.captions,automatic])
+  useEffect(()=>{if(media.current)media.current.playbackRate=settings.speed},[settings.speed])
+  const project=useRef(p)
+  project.current=p
+  useLayoutEffect(()=>{
+    const video=media.current
+    if(!video || !p.mediaId)return
+    const record=()=>{
+      if(video.readyState)rememberPosition(project.current,Math.round(video.currentTime*1000))
+    }
+    window.addEventListener('pagehide',record)
+    video.addEventListener('timeupdate',record)
+    video.addEventListener('pause',record)
+    video.addEventListener('seeked',record)
+    return ()=>{
+      record()
+      window.removeEventListener('pagehide',record)
+      video.removeEventListener('timeupdate',record)
+      video.removeEventListener('pause',record)
+      video.removeEventListener('seeked',record)
+    }
+  },[p.id,p.mediaId])
   const [expanded, setExpanded] = useState(false)
   const [error,setError] = useState('')
   const n = p.selected, cue = p.cues[n]
@@ -147,7 +173,7 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
     <div className="section-title"><h2>原片预览</h2>
       {p.sample && !p.mediaName ? <small>无声视频</small> : attachment}
       <label className="mode"><select aria-label="显示字幕" value={mode} onChange={e=>setMode(e.target.value)}>
-        {['日语字幕','中文字幕','中日双语','隐藏字幕'].map(t=><option key={t}>{t}</option>)}
+        {captionModes.map(t=><option key={t}>{t}</option>)}
       </select><ChevronDown/></label>
     </div>
     <div className="screen" onClick={toggle}>
@@ -162,7 +188,7 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
           pendingReplay.current=null
           setWaiting(false)
           if(request?.id===cue.id && cue.start<d){replay(cue);return}
-          v.currentTime = Math.min(cue.start,d)/1000
+          v.currentTime = Math.min(playbackPosition(p),d)/1000
           tick()
         }} onError={onFailure} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)}
         onTimeUpdate={tick} onSeeked={tick} />
@@ -185,7 +211,7 @@ export const Player = forwardRef<Controls,Props>(function Player({p,url,link,mov
       <button className="icon play" title={waiting?'取消等待回放':'空格 播放或暂停'} aria-label={waiting?'取消等待回放':playing?'暂停':'播放'} onClick={toggle}>{playing||waiting?<Pause/>:<Play/>}</button>
       <button className="icon" title="下一句" aria-label="下一句" disabled={n===p.cues.length-1} onClick={()=>move(n+1)}><SkipForward/></button>
       <div className="clock">{waiting?<span role="status">等待回放…</span>:<><b>{clock(position)}</b> / {clock(duration)}</>}</div>
-      {!p.sample && <button className="icon sound" aria-label={muted?'取消静音':'静音'} onClick={()=>{media.current!.muted=!muted;setMuted(!muted)}}>{muted?<VolumeX/>:<Volume2/>}</button>}
+      {(!p.sample || !!p.mediaName) && <button className="icon sound" aria-label={muted?'取消静音':'静音'} onClick={()=>{media.current!.muted=!muted;setMuted(!muted)}}>{muted?<VolumeX/>:<Volume2/>}</button>}
       <button className="replay" title={'回放第 '+pad(n+1)+' 句'} disabled={!duration||cue.start>=duration} onClick={()=>replay()}>
         {p.sample?<Repeat2/>:<AudioLines/>}<span>{p.sample?'重播本句':'回听本句'}</span></button>
       <button className="icon expand" aria-label={expanded?'退出全屏':'全屏'} onClick={()=>expanded?document.exitFullscreen():shell.current?.requestFullscreen()}>

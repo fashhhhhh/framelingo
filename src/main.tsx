@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { History, Scissors, Undo2, ArrowLeft, Pencil, Check, ChevronDown, CircleAlert, Download, Focus, FolderOpen, Keyboard, LoaderCircle, Plus, Languages, X } from 'lucide-react'
+import { Settings, History, Scissors, Undo2, ArrowLeft, Pencil, Check, ChevronDown, CircleAlert, Download, Focus, FolderOpen, Keyboard, LoaderCircle, Plus, Languages, X } from 'lucide-react'
 import { applyPreferences, failed } from './translation'
 import { useTranslation } from './useTranslation'
 import { useAgent } from './agent/useAgent'
-import { digitQuery, type Starter } from './agent/Starters'
+import { type Starter } from './agent/Starters'
 import { AgentPanel, AgentToggle } from './agent/Panel'
 import { Compare, ReviewRequest, TranslationPanel, type TranslationEntry } from './TranslationPanel'
 import { asset, demoVideo, pages } from './runtime'
-import { checks, edit, message, missing, type Cue, type Project } from './model'
-import { fetchProject, useProject } from './useProject'
+import { id, checks, edit, message, missing, type Cue, type Project } from './model'
+import { fetchProject, lastProject, useProject } from './useProject'
 import { Home } from './Home'
 import { Player, type Controls } from './Player'
 import { Projects } from './Files'
 import { ExportDialog } from './ExportDialog'
-import { ImportDialog, RecognitionLog } from './ImportDialog'
+import { ImportDialog, probeVideo, RecognitionLog } from './ImportDialog'
 import { ChangeDialog, Inspection, Row } from './Editor'
 import { Modal } from './Modal'
 import './style.css'
@@ -26,13 +26,19 @@ import { Segments } from './Segments'
 import { Review, readability } from './Review'
 import './review.css'
 import './agent/agent.css'
+import { SettingsDialog, SettingsProvider, useSettings } from './Settings'
+import { restoreVideo } from './mediaStore'
+import './settings.css'
 
 const filters = ['全部','有疑点','未翻译','已确认'] as const
-type Panel = 'optimize'|'simplify'|'library'|'import'|'export'|'source'|'time'|'exception'|'rename'|'help'|'translation'|'recognition'|'segments'|'review'|null
+type Panel = 'settings'|'optimize'|'simplify'|'library'|'import'|'export'|'source'|'time'|'exception'|'rename'|'help'|'translation'|'recognition'|'segments'|'review'|null
 
 type Session={initial:Project; file?:File; starter?:Starter}
-function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:File,route?:string)=>void}) {
-  const {project:p,current,status,error,update,save,open,version,renamed} = useProject(initial)
+function withVideo(p:Project,file:File){
+  return {...p,mediaName:file.name,mediaId:id()}
+}
+function Workspace({initial,file,home,starter}:Session & {home:(route?:string)=>void}) {
+  const {project:p,current,status,error,videoWarning,update,save,open,version,renamed} = useProject(initial,file)
   const [toolsOpen,setToolsOpen]=useState(false)
   const [panel, setPanel] = useState<Panel>(null)
   const [entry,setEntry]=useState<TranslationEntry>({tab:'translate'})
@@ -109,11 +115,10 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
     else if(which==='simplify')void convert()
     else if(which==='optimize')show('optimize')
     else show('export')
-  })
+  },media)
   useEffect(()=>{
     if(starter)agent.setVisible(true)
-    if(starter==='digits')agent.submit(digitQuery)
-    if(starter==='optimize')show('optimize')
+    if(starter?.text)agent.submit(starter.text,false,undefined,false,!!media&&starter.visual)
   },[])
   useEffect(()=>{if(agent.visible)player.current?.pause()},[agent.visible])
   const translating=!!ai.progress || !!ai.choice
@@ -140,7 +145,7 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
     if(busy)return false
     player.current?.pause()
     if(!await save())return false
-    home(p.id,media?clip.current:undefined,route)
+    home(route)
     return true
   }
   useEffect(()=>()=>{ if(media.startsWith('blob:')) URL.revokeObjectURL(media) },[media])
@@ -184,16 +189,27 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
     setPlaying(i)
     if(running && follow && !typing.current && !panel && !ai.choice && !filter && i>=0 && current.current.selected!==i) select(i,false,false)
   }
+  const cancelProbe=useRef<()=>void>(undefined)
+  useEffect(()=>()=>cancelProbe.current?.(),[p.id,panel])
   function attach(f:File){
-    clip.current=f
-    const value=current.current
-    const next={...value,mediaName:f.name}
-    update(next)
-    setMedia(URL.createObjectURL(f))
+    cancelProbe.current?.()
+    cancelProbe.current=probeVideo(f,info=>{
+      cancelProbe.current?.()
+      cancelProbe.current=undefined
+      if(info.error){
+        if(panel==='export')close()
+        toast(info.error)
+        return
+      }
+      clip.current=f
+      update(withVideo(current.current,f),f)
+      setMedia(URL.createObjectURL(f))
+    })
   }
   async function load(project:Project, file?:File) {
-    const next=file?{...project,mediaName:file.name,duration:null}:project
-    if(!await open(next)) return false
+    const next=file?withVideo(project,file):project
+    file??=await restoreVideo(next)
+    if(!await open(next,file)) return false
     historyStack.current=[]
     clip.current=file
     setMedia(file?URL.createObjectURL(file):next.sample && !next.mediaName?demoVideo:'')
@@ -279,9 +295,10 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
       <AgentToggle agent={agent}/>
       <button className="primary" title="导出 MP4 视频或 SRT 字幕" disabled={busy} onClick={()=>show('export')}><Download/>导出</button>
     </div></header>
+    {videoWarning && <div className="save-error" role="alert">未能保存视频副本，请检查浏览器存储空间和权限。下次需重新关联视频，字幕仍可保存。</div>}
     {error && <div className="save-error" role="alert">{error}
       <button onClick={()=>void save()}>重试保存</button>
-      <button disabled={busy} onClick={()=>void open(p,true)}>另存副本</button>
+      <button disabled={busy} onClick={()=>void open(p,clip.current,true)}>另存副本</button>
     </div>}
     {ai.progress?<div className="job-bar" role="status"><LoaderCircle className="spin"/>
       正在处理第 {ai.progress.number} 句 · 完成 {ai.progress.complete} / {ai.progress.total}
@@ -328,7 +345,7 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
             }:undefined}/>)}
         </div>
       </section>
-      <AgentPanel key={p.id} starter={p.id===initial.id?starter:undefined} pause={()=>player.current?.pause()} agent={agent} p={p} replay={replay} disabled={translating} saved={status==='saved'}/>
+      <AgentPanel key={p.id} pause={()=>player.current?.pause()} agent={agent} p={p} replay={replay} disabled={translating} saved={status==='saved'}/>
     </main>
     <footer>
       <div className="record-menu" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setToolsOpen(false)}}
@@ -342,7 +359,9 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
         </div>}
       </div>
       <button onClick={()=>show('help')} aria-label="键盘快捷键" title="键盘快捷键"><Keyboard/><span>快捷键</span></button>
+      <button onClick={()=>show('settings')} aria-label="设置" title="设置"><Settings/><span>设置</span></button>
     </footer>
+    {panel==='settings' && <SettingsDialog close={close}/>}
     {notification && <div className="toast" role="status">{notification}<button aria-label="隐藏提示" onClick={()=>notify('')}><X/></button></div>}
     {panel==='translation' && <TranslationPanel p={p} entry={entry} close={close}
       save={prefs=>{update(applyPreferences(current.current,prefs));toast('翻译设置已更新')}}
@@ -359,11 +378,11 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
         <small>第 {i+1} 句</small><span>{p.cues[i].zh}<br/>{copy.project.cues[i].zh}</span></div>)}</div>
       <p>副本保留时间轴、日译和锁定状态。受影响的译文需重新核对。</p>
       <div className="actions end"><button onClick={close}>取消</button>
-        <button className="primary" onClick={async()=>{if(await open(copy.project)){close();setFilter(0);toast('已打开简体副本。')}}}>创建简体副本</button></div>
+        <button className="primary" onClick={async()=>{if(await open(copy.project,clip.current)){close();setFilter(0);toast('已打开简体副本。')}}}>创建简体副本</button></div>
     </Modal>}
     {panel==='review' && <Review p={p} close={close} change={change} move={i=>{close();jump(i)}}/>}
     {panel==='library' && <Projects close={close} open={load} current={p.id}
-      revision={version.current} renamed={renamed} leave={()=>home(p.id)} add={()=>show('import')}/>}
+      revision={version.current} renamed={renamed} leave={()=>home()} add={()=>show('import')}/>}
     {panel==='import' && <ImportDialog close={close} open={load} current={media ? clip.current : undefined}/>}
     {panel==='recognition' && p.asr && <RecognitionLog initial={p.initialSegments} cues={p.cues} run={p.asr} close={close}/>}
     {panel==='export' && <ExportDialog close={close} project={p} media={media} file={clip.current} attach={attach}
@@ -386,18 +405,24 @@ function Workspace({initial,file,home,starter}:Session & {home:(id:string,file?:
 function App(){
   const [session,setSession]=useState<Session>()
   const [route,setRoute]=useState(location.hash)
-  const [opening,setOpening]=useState(location.hash.startsWith('#edit/'))
-  const linked=useRef<{id:string;file?:File}>(undefined)
+  const {settings}=useSettings()
+  const startup=useRef(!location.hash && !history.state?.home && settings.resume ? lastProject() : null)
+  const [opening,setOpening]=useState(location.hash.startsWith('#edit/')||!!startup.current)
   const [error,setError]=useState('')
   useEffect(()=>{
     if(session)return
     let generation=0
     function locate(){
       const token=++generation
-      if(!location.hash.startsWith('#edit/')){setRoute(location.hash);setOpening(false);return}
+      const automatic=startup.current
+      startup.current=null
+      const key=location.hash.startsWith('#edit/')?location.hash.slice(6):automatic
+      if(!key){setRoute(location.hash);setOpening(false);return}
       setOpening(true)
-      fetchProject(location.hash.slice(6)).then(initial=>{
-        if(token===generation){setError('');setSession({initial})}
+      fetchProject(key).then(async initial=>{
+        if(automatic && initial.sample)return
+        const file=await restoreVideo(initial)
+        if(token===generation){setError('');setSession({initial,file})}
       }).catch(e=>{
         if(token!==generation)return
         history.replaceState(null,'',location.pathname)
@@ -409,9 +434,8 @@ function App(){
     window.addEventListener('hashchange',locate)
     return ()=>{generation++;window.removeEventListener('hashchange',locate)}
   },[session])
-  function home(id:string,file?:File,route=''){
-    linked.current={id,file}
-    history.replaceState(null,'',location.pathname+route)
+  function home(route=''){
+    history.replaceState({home:true},'',location.pathname+route)
     setRoute(route)
     setSession(undefined)
     window.scrollTo(0,0)
@@ -419,14 +443,13 @@ function App(){
   if(opening)return <div className="loading">正在打开项目…</div>
   if(session)return <Workspace {...session} home={home}/>
   return <Home route={route} warning={error} open={async(p,file,starter)=>{
-    const attached=linked.current
-    const same=attached?.id===p.id && attached.file?.name===p.mediaName
+    const initial=file?withVideo(p,file):p
+    file??=await restoreVideo(initial)
     history.pushState(null,'','#edit/'+p.id)
-    setSession({starter,initial:file?{...p,mediaName:file.name}:p,file:file||(same?attached.file:undefined)})
-    linked.current=undefined
+    setSession({starter,initial,file})
     setError('')
     window.scrollTo(0,0)
     return true
   }}/>
 }
-createRoot(document.getElementById('root')!).render(<App/>)
+createRoot(document.getElementById('root')!).render(<SettingsProvider><App/></SettingsProvider>)

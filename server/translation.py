@@ -195,7 +195,13 @@ async def cancel(key: UUID):
     return {"ok": True}
 
 
+class Frame(Record):
+    ms: int = Field(ge=0)
+    url: str = Field(max_length=500000, pattern=r"^data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}$")
+
+
 class AgentPreview(Record):
+    frames: list[Frame] = Field(default_factory=list, max_length=8)
     cueId: UUID
     instruction: str = Field(min_length=1, max_length=5000)
     content: str = Field(min_length=1, max_length=100000)
@@ -206,8 +212,12 @@ async def preview_agent(data: AgentPreview):
     cfg = config()
     if cfg.key and (cfg.key in data.instruction or cfg.key in data.content):
         raise HTTPException(422, "请勿在请求正文中填写密钥。")
+    content = data.content
+    if data.frames:
+        content = [{"type": "text", "text": content}] + [
+            {"type": "image_url", "image_url": {"url": frame.url}} for frame in data.frames]
     body = {"model": cfg.model, "messages": [
-        {"role": "system", "content": data.instruction}, {"role": "user", "content": data.content}]}
+        {"role": "system", "content": data.instruction}, {"role": "user", "content": content}]}
     if not cfg.minimal:
         body.update(temperature=0, response_format={"type": "json_object"})
         if urlsplit(cfg.base).hostname == "api.deepseek.com":
@@ -220,7 +230,7 @@ async def preview_agent(data: AgentPreview):
         key = uuid4()
         batches[key] = Batch(cfg, {data.cueId: item},
                              timer=asyncio.get_running_loop().call_later(600, discard, key))
-    return {**cfg.public(), "prompt": "fl.agent.3", "batch": key, "items": [item]}
+    return {**cfg.public(), "prompt": "fl.agent.4", "batch": key, "items": [item]}
 
 
 @router.post("/{key}/run")

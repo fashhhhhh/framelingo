@@ -1,0 +1,70 @@
+.preferences .seg{grid-template-columns:repeat(3,1fr);margin:10px 0 6px}
+.preferences .seg button{gap:6px;padding-inline:4px}
+.pref-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:17px 0;font-weight:500}
+.pref-row+.pref-row{border-top:1px solid var(--line)}
+.preferences small{display:block;font-weight:400;margin-top:4px}
+.preferences select{border:1px solid var(--line);border-radius:8px;background:transparent;padding:6px 10px;min-width:122px;font-size:14px}
+.preferences .actions{justify-content:space-between;color:var(--muted);margin-top:22px}
+.pref-row button{width:42px;height:24px;border-radius:20px;background:#859699;padding:3px;justify-content:flex-start;flex:none}
+.pref-row button:before{content:"";background:white;width:18px;height:18px;border-radius:50%;transition:transform .2s}
+.pref-row button[aria-checked=true]{background:var(--accent)}
+.pref-row button[aria-checked=true]:before{transform:translateX(18px)}
+@media(max-width:480px){
+  .preferences .seg button{flex-direction:column;font-size:13px}
+  .preferences .seg{gap:2px}
+  .preferences select{min-width:102px}
+}
+
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --text:#e6efef;--muted:#bed0d1;--soft:#a2b8bb;--teal:#77dfc5;--accent:#30aa91;
+  --line:#33474b;--light:#1d403b;--warn:#ffc783;--panel:#19282e;--surface:#23363b;--base:#101b20;
+  background:var(--base);color:var(--text)
+}
+[data-theme=dark] .hub{background:var(--base)}
+[data-theme=dark] :is(header,.card,dialog,.hub-links button,.recent-list,.outline,.record-list,.task-button,option),
+[data-theme=dark] :is(.launcher-title select,.review-title select,.library-filters select,.library-filters .library-search input,.export-preview:has(.export-frame),.provider .session-key button.outline){
+  background:var(--panel);border-color:var(--line)
+}
+[data-theme=dark] :is(.brand,.hero-copy h1,.quick-guide b){color:var(--text)}
+[data-theme=dark] .hero{background:#21383c}
+[data-theme=dark] .hero-copy em{color:#8ce8c9}
+[data-theme=dark] .scenery img{filter:brightness(.72)}
+[data-theme=dark] :is(.hero-copy p,.last-project,.launcher-title label,.local-info small,.chinese,.timestamp,.timestamp b,.status,.project-tools button,.more-project){color:var(--muted)}
+[data-theme=dark] :is(button,.choose):hover{color:var(--teal);background:var(--surface)}
+[data-theme=dark] .start-actions .outline{background:#2d474b;color:var(--text);border-color:#527272}
+[data-theme=dark] :is(.primary,.controls .icon.play,.agent-toggle[aria-expanded=true],.review-reasons button[aria-pressed=true]){background:#117366;color:white}
+[data-theme=dark] :is(.primary,.controls .icon.play):hover{background:#128473;color:white}
+[data-theme=dark] .primary.remove{background:#a53f36}
+[data-theme=dark] :is(.app .bar .ai-button,.agent-toggle,.hub-links span,.agent-user,.task-icon,.recent-name em,.status.green,.manage-result,.notice.ok,.local-info,.success,.agent-result.applied .agent-new,.agent-new mark,.sources .picked,.sources .drop:hover,.choice.new,.radios label:has(:checked),.agent-steps span[aria-current],.agent-chips button:hover,nav button[aria-pressed=true] span,.manager-head h2 small,.project-tools button.tool-restore){
+  background:var(--light);color:var(--teal);border-color:#37655d
+}
+[data-theme=dark] :is(.hub-links button+button span,.thumb,.find .task-icon){background:#243c57;color:#a6cfff}
+[data-theme=dark] .thumb.film{background:var(--light);color:var(--teal)}
+[data-theme=dark] .stage.pending{color:#bacaef}
+[data-theme=dark] .review .task-icon{color:#d5bef2;background:#382d4d}
+[data-theme=dark] .stage.reviewed{color:var(--teal)}
+[data-theme=dark] :is(.stage:not(.pending,.reviewed),.agent-result.found .agent-reason,.agent-result.conflict .agent-reason){color:var(--warn)}
+[data-theme=dark] :is(.seg,.recent-labels,.progress,.file-summary,.project-line:has(button.recent-row:hover),.track,.cue:not(.selected):hover,nav button span,kbd,.provider,.dialog-body .empty,.dialog-body pre,.sources .drop:not(.picked):not(:hover),.export-srt,.export-attach,.original,.player .section-title small,.cut,.joined>div,.review-stats,.agent-steps,.agent-switch,.agent-approval,.agent-turn-end .agent-revert,.agent-chips button[aria-pressed=false]){
+  background:var(--surface);border-color:var(--line)
+}
+[data-theme=dark] .cue.selected{background:#193c39;box-shadow:inset 4px 0 var(--accent)}
+[data-theme=dark] .cue:not(.selected)+.cue:not(.selected):before{background:var(--line)}
+[data-theme=dark] :is(.chinese,.translation-static):before{background:var(--surface);color:var(--muted)}
+[data-theme=dark] :is(.selected,.playing) .timestamp b{color:var(--teal)}
+[data-theme=dark] :is(.translation,.dialog-body input:not([type=file],[type=checkbox],[type=radio],[type=range],[type=color]),.dialog-body textarea,.dialog-body select,.seg button[aria-pressed=true],.agent-switch button[aria-pressed=true]){
+  background:var(--base);border-color:var(--line)
+}
+[data-theme=dark] .translation textarea{border-color:#49847d}
+[data-theme=dark] .track i{background:#506b70;border-color:var(--panel)}
+[data-theme=dark] .track i.checked{background:var(--accent)}
+[data-theme=dark] .track i.risk{background:#d29853}
+[data-theme=dark] .playhead{background:white;box-shadow:0 0 0 1px #122}
+[data-theme=dark] .rows,[data-theme=dark] .agent-list{scrollbar-color:#435e64 transparent}
+[data-theme=dark] :is(.notice:not(.ok),.issues,.status.warn,.review-bar button.fast,.agent-activity,.agent-toggle span,.source-review .sound-check,.polish .task-icon,.job-bar.failed,nav button:nth-child(2):not(:disabled) span){color:var(--warn);background:#48331e}
+[data-theme=dark] .job-bar:not(.failed){background:var(--light)}
+[data-theme=dark] :is([role=alert],.error,.notice.error svg,.tool-trash span,.tool-purge span,.tool-trash svg,.tool-purge svg){color:#ffa69c}
+[data-theme=dark] :is(.save-error,.notice.error,.project-tools button.tool-trash:hover,.project-tools button.tool-purge:hover){background:#4a2827;color:#ffb5a9}
+[data-theme=dark] .toast{background:#315551}
+[data-theme=dark] .drag-target{background:#16292bf5}
+[data-theme=dark] dialog::backdrop{background:#030b10a6}

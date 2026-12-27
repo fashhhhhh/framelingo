@@ -33,7 +33,10 @@ def local_port():
         last = 8765
     if last in DEFAULT_PORTS and running(f"http://127.0.0.1:{last}"):
         return last
-    for port in DEFAULT_PORTS:
+    # Browser storage belongs to an origin, including the port. Prefer the last
+    # successful port even after restarting the service.
+    ports = sorted(DEFAULT_PORTS, key=lambda port: port != last)
+    for port in ports:
         try:
             with socket.socket() as probe:
                 probe.bind(("127.0.0.1", port))

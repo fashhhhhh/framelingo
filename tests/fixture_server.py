@@ -24,8 +24,9 @@ class Fixture(BaseHTTPRequestHandler):
             self.send_error(401)
             return
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        row = json.loads(body["messages"][1]["content"])
-        if "pendingIds" in row or ("items" in row and "tone" in row["items"][0]):
+        content = body["messages"][1]["content"]
+        row = json.loads(content[0]["text"] if isinstance(content, list) else content)
+        if row.get("mode") == "chat" or "pendingIds" in row or ("items" in row and "tone" in row["items"][0]):
             agent_calls.append(body)
             reply = agent_responses.pop(0) if agent_responses else {"status": 500}
             time.sleep(reply.get("delay", 0))

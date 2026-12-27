@@ -8,7 +8,8 @@ const {begin,advance,payload,validJob,planTask}=await server.ssrLoadModule('/src
 const {resolve,shortcut}=await server.ssrLoadModule('/src/agent/scope.ts')
 const {parseAction}=await server.ssrLoadModule('/src/agent/protocol.ts')
 const {numeric,checkCandidate}=await server.ssrLoadModule('/src/agent/quality.ts')
-const {sample,edit,checks,cueLookup}=await server.ssrLoadModule('/src/model.ts')
+const {sample}=await server.ssrLoadModule('/tests/sample.ts')
+const {edit,checks,cueLookup}=await server.ssrLoadModule('/src/model.ts')
 const {undo,maxCalls}=await server.ssrLoadModule('/src/agent/records.ts')
 const {splitSpeech,initialCues,cleanSource,sourcePlan,applySource}=await server.ssrLoadModule('/src/sourceCaptions.ts')
 const {soundChecks}=await server.ssrLoadModule('/src/agent/sourceSounds.ts')
@@ -248,4 +249,52 @@ test('source optimization leaves corrections, long gaps and protected lines alon
   assert.equal(p.cues[1].zh,'第二句。')
   assert.equal(shortcut('帮我优化原字幕'),'optimize')
   assert.equal(shortcut('先别优化原字幕'),undefined)
+})
+
+test('dialogue uses full context for open prompts and keeps custom requests out of shortcuts',()=>{
+  const p=sample()
+  for(const goal of ['给这段内容拟三个标题','用三句话提炼要点','用2到3句话总结','讲解者最想强调什么？','把全部翻译改成统一的敬体']){
+    assert.equal(shortcut(goal),undefined)
+    const data=input(begin(p,goal).job)
+    assert.equal(data.mode,'chat')
+    assert.equal(data.targets.length,p.cues.length)
+    assert.equal(data.targets.at(-1).endMs,72000)
+    assert.match(data.targets[0].readOnly,/锁定/)
+  }
+  assert.equal(shortcut('把剩下的都翻译'),'translate')
+  assert.deepEqual(begin(p,'00:18 的画面里能看到什么？',undefined,false,undefined,true).job.dialogue.window,{start:18000,end:18001})
+  assert.equal(begin(p,'第六句的画面',undefined,false,undefined,true).job.dialogue.continuous,false)
+})
+
+test('dialogue stages Chinese-only edits and rejects protected or out-of-scope changes',()=>{
+  const p=sample()
+  Object.assign(p.cues[5],{ja:'',source:'empty'})
+  const ask=()=>begin(p,'精简全片中文').job
+  const proposal=items=>({tool:'edit',text:'精简措辞',items})
+  const item={number:6,zh:'先注水 30 克，焖蒸 30 秒。'}
+  const j=ask()
+  assert.equal(act(j,proposal([item])),undefined)
+  assert.ok(j.dialogue.review)
+  assert.equal(j.candidates.get(p.cues[5].id).zh,item.zh)
+  assert.notEqual(p.cues[5].zh,item.zh)
+  assert.throws(()=>act(ask(),proposal([item,{number:1,zh:'改动'}])),/保护/)
+  assert.throws(()=>act(ask(),proposal([item,item])),/重复/)
+  assert.throws(()=>act(ask(),proposal([{...item,startMs:0}])),/无效/)
+  const scoped=begin(p,'精简中文',undefined,false,{from:7,to:9}).job
+  assert.throws(()=>act(scoped,proposal([item])),/越界/)
+})
+
+test('long film answers cover each cue once before final synthesis',()=>{
+  const p=sample()
+  p.cues=Array.from({length:100},(_,i)=>({...p.cues[0],id:crypto.randomUUID(),zh:'长'.repeat(500),start:i*1000,end:i*1000+900}))
+  const j=begin(p,'这期视频讲了哪些事？').job
+  const answer=text=>({tool:'answer',text})
+  const batch1=input(j).targets
+  assert.equal(act(j,answer('第一段')),undefined)
+  const batch2=input(j).targets
+  assert.deepEqual([...batch1,...batch2].map(t=>t.number),p.cues.map((_,i)=>i+1))
+  assert.equal(act(j,answer('第二段')),undefined)
+  assert.deepEqual(input(j).partialAnswers,['第一段','第二段'])
+  assert.deepEqual(input(j).targets,[])
+  assert.equal(act(j,answer('全片总结')).agentTasks.at(-1).summary,'全片总结')
 })

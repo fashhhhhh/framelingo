@@ -1,3 +1,4 @@
+import {openFixture} from '../sample'
 import { test,expect,type Page } from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 
@@ -23,7 +24,7 @@ async function authorize(p:Page,n:number){
 
 test.beforeEach(async({page})=>{
   await page.goto('/')
-  await page.getByRole('button',{name:'打开内置项目',exact:true}).click()
+  await openFixture(page)
   await saved(page)
 })
 
@@ -190,4 +191,23 @@ test('editing a term revokes only relevant B confirmations, including locked cue
   await expect(page.locator('.inspect')).toContainText('命中术语已更改')
   await expect(btn(page,'解锁')).toBeVisible()
   await expect(input(page)).toHaveValue('テスト用の候補です。')
+})
+
+test('local legacy preview · recover from unsupported screenshots without sending a request',async({page:p})=>{
+  await p.goto('./')
+  await openFixture(p)
+  await saved(p)
+  await btn(p,'剪辑助手').click()
+  let sent=0
+  p.on('request',r=>{if(r.url().endsWith('/run'))sent++})
+  await p.route('**/api/translation/agent/preview',route=>{
+    if(!route.request().postDataJSON().frames)return route.continue()
+    return route.fulfill({status:422,json:{detail:[{type:'extra_forbidden',loc:['body','frames']}]}})
+  })
+  await p.getByLabel('助手指令').fill('00:20 的画面里有什么？')
+  await btn(p,'发送指令').click()
+  await expect(p.locator('.agent-approval')).toContainText('本机服务仍是旧版')
+  await btn(p,'仅用字幕').click()
+  await expect(p.locator('.agent-approval')).toContainText('只发送文字')
+  expect(sent).toBe(0)
 })

@@ -1,3 +1,4 @@
+import {openFixture} from '../sample'
 import { test,expect,type Page } from '@playwright/test'
 
 const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true})
@@ -11,7 +12,8 @@ test('home opens tools on separate pages without model requests', async({page})=
   })
   await page.route('**/api/projects',route=>route.fulfill({json:[]}))
   await page.goto('/')
-  await expect(button(page,'打开内置项目')).toBeEnabled()
+  await expect(button(page,'打开内置项目')).toHaveCount(0)
+  await expect(page.getByRole('heading',{name:'使用说明'})).toBeVisible()
   await expect(page.getByText('开始练习')).toHaveCount(0)
   await expect(page.locator('.scenery img')).toHaveJSProperty('complete',true)
   await expect(page.locator('.hero-captions')).toContainText('下一站')
@@ -73,7 +75,7 @@ test('drop a video and subtitles, skip speech, resume linked video, then refresh
   await expect(page.locator('video')).toHaveJSProperty('readyState',4)
   await saved(page)
   await page.reload()
-  await expect(page.locator('.context')).toContainText('rail.mp4')
+  await expect(page.locator('video')).toHaveJSProperty('readyState',4)
   await expect(page.locator('.translation textarea')).toHaveValue('海辺の電車。')
   expect(requests).toEqual([])
 })
@@ -81,7 +83,7 @@ test('drop a video and subtitles, skip speech, resume linked video, then refresh
 test('narrow review starts on selected cue, next issue seeks and practice resumes without duplicate',async({page})=>{
   await page.setViewportSize({width:390,height:844})
   await page.goto('/')
-  await button(page,'打开内置项目').click()
+  await openFixture(page)
   await saved(page)
   const url=page.url()
   await expect(page.locator('.track i')).toHaveCount(18)
@@ -99,7 +101,7 @@ test('narrow review starts on selected cue, next issue seeks and practice resume
 
 test('resizing reflows long translations and keeps the active cue visible',async({page})=>{
   await page.goto('/')
-  await button(page,'打开内置项目').click()
+  await openFixture(page)
   const editor=page.locator('.translation textarea')
   const line='海の見える電車に乗って、鎌倉へ向かいます。'.repeat(3)
   await editor.fill(line)
@@ -115,7 +117,7 @@ test('resizing reflows long translations and keeps the active cue visible',async
 test('failed project load falls back to home and failed save keeps editor open',async({page})=>{
   await page.goto('/#edit/00000000-0000-0000-0000-000000000000')
   await expect(page.getByRole('alert')).toContainText('未找到')
-  await button(page,'打开内置项目').click()
+  await openFixture(page)
   await saved(page)
   await page.route('**/api/projects/*',route=>route.fulfill({status:507,json:{detail:'写入失败'}}))
   await page.locator('.translation textarea').fill('変更内容')
@@ -140,7 +142,7 @@ for(const width of [320,390,768,1024,1280,1440]){
     await expect(button(page,'中日双语')).toBeInViewport()
     expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBe(true)
     await button(page,'剪辑助手').click()
-    await expect(button(page,'查找字幕')).toBeVisible()
+    await expect(page.getByLabel('视频问题或修改要求')).toBeVisible()
     expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBe(true)
     await button(page,'返回首页').click()
     await button(page,'项目库').click()
@@ -166,7 +168,7 @@ test('a fresh video transcript starts in simplified Chinese, but imported SRT st
   await saved(page)
   await expect(page.locator('.sub-overlay')).toHaveText('沪苏湖高铁开通运营')
   await page.reload()
-  await expect(page.locator('.caption-preview')).toHaveText('沪苏湖高铁开通运营')
+  await expect(page.locator('.sub-overlay')).toHaveText('沪苏湖高铁开通运营')
   await button(page,'AI 翻译').click()
   await button(page,'预览发送内容').click()
   await expect(page.locator('.request-preview')).toContainText('沪苏湖高铁开通运营')
@@ -180,7 +182,7 @@ test('a fresh video transcript starts in simplified Chinese, but imported SRT st
 
 test('browser back from a project saves edits and returns to its library',async({page})=>{
   await page.goto('/')
-  await button(page,'打开内置项目').click()
+  await openFixture(page)
   await saved(page)
   await button(page,'返回项目首页').click()
   await button(page,'项目库').click()
